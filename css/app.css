@@ -1,0 +1,500 @@
+/* =========================================================================
+   CASDAR PROJECT — FEUILLE DE STYLE PRINCIPALE (css/app.css)
+   Multi-projets : Agriculture (Émeraude/Bleu) & Forêt post-incendie (Ambre/Terre cuite)
+   ========================================================================= */
+
+:root {
+  /* Palette stable des 7 statuts parcellaires (identique sur tous les projets) */
+  --status-a_verifier: #facc15;
+  --status-valide: #38bdf8;
+  --status-ecartee: #f97316;
+  --status-interdiction: #ef4444;
+  --status-demande_adhesion: #166534;
+  --status-adhesion_validee: #4ade80;
+  --status-operationnel: #1e40af;
+
+  /* Alias historiques conservés pour compatibilité */
+  --col-prosp-verifier: #facc15;
+  --col-prosp-valide: #38bdf8;
+  --col-prosp-ecartee: #f97316;
+  --col-interdiction: #ef4444;
+  --col-adh-demande: #166534;
+  --col-adh-validee: #4ade80;
+  --col-adh-op: #1e40af;
+
+  /* Thème par défaut : Agriculture — couvert végétal (Émeraude / Bleu) */
+  --theme-accent: #059669;
+  --theme-accent-hover: #10b981;
+  --theme-accent-soft: #ecfdf5;
+  --theme-accent-border: #a7f3d0;
+  --theme-accent-text: #064e3b;
+  --theme-pill-bg: rgba(14, 165, 233, 0.16);
+  --theme-pill-text: #7dd3fc;
+  --theme-pill-border: rgba(56, 189, 248, 0.35);
+  --theme-grad-from: #10b981;
+  --theme-grad-to: #0284c7;
+}
+
+/* Thème : Forêt — couvert post-incendie (Ambre / Terre cuite) */
+body[data-theme="foret"] {
+  --theme-accent: #c2410c;
+  --theme-accent-hover: #ea580c;
+  --theme-accent-soft: #fff7ed;
+  --theme-accent-border: #fdba74;
+  --theme-accent-text: #7c2d12;
+  --theme-pill-bg: rgba(249, 115, 22, 0.20);
+  --theme-pill-text: #fdba74;
+  --theme-pill-border: rgba(251, 146, 60, 0.42);
+  --theme-grad-from: #f59e0b;
+  --theme-grad-to: #c2410c;
+}
+
+/* =========================================================================
+   1. BASE, BARRES DE DÉFILEMENT, ACCORDÉONS & CURSEURS SIG
+   ========================================================================= */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  background: #0f172a;
+  color: #0f172a;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+details > summary {
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details[open] > summary .accordion-chevron {
+  transform: rotate(180deg);
+}
+
+input[type="range"].gis-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 9999px;
+  background: #cbd5e1;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].gis-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+}
+
+input[type="range"].gis-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+}
+
+/* =========================================================================
+   2. CLASSES D'ACCENTUATION DYNAMIQUE SELON LE THÈME DU PROJET
+   ========================================================================= */
+.theme-logo-badge {
+  background: linear-gradient(135deg, var(--theme-grad-from) 0%, var(--theme-grad-to) 100%);
+}
+
+.theme-project-pill {
+  background: var(--theme-pill-bg);
+  color: var(--theme-pill-text);
+  border: 1px solid var(--theme-pill-border);
+}
+
+.theme-btn-primary {
+  background-color: var(--theme-accent);
+  color: #ffffff;
+}
+
+.theme-btn-primary:hover {
+  background-color: var(--theme-accent-hover);
+}
+
+.theme-panel-soft {
+  background-color: var(--theme-accent-soft);
+  border-color: var(--theme-accent-border);
+}
+
+.theme-text-accent {
+  color: var(--theme-accent);
+}
+
+/* Pastilles d'état d'un projet (Brouillon / Ouvert / Clôturé) */
+.project-etat-pill[data-etat="ouvert"] {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.project-etat-pill[data-etat="brouillon"] {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+}
+
+.project-etat-pill[data-etat="cloture"] {
+  background: #e2e8f0;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+/* Verrouillage visuel automatique des déclarations si le projet est clôturé (hors Admin) */
+body[data-project-etat="cloture"][data-can-admin="false"] #btn-adh-big-declare,
+body[data-project-etat="cloture"][data-can-admin="false"] #adh-declaration-panel,
+body[data-project-etat="cloture"][data-can-admin="false"] .btn-popup-adh-declare {
+  display: none !important;
+}
+
+/* =========================================================================
+   3. CARTE LEAFLET, PANES TRAVERSANTS & SURBRILLANCE AU SURVOL
+   ========================================================================= */
+#map {
+  width: 100%;
+  height: 100%;
+  background: #1e293b;
+}
+
+.leaflet-container {
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+.pane-click-through,
+.pane-click-through svg,
+.pane-click-through path,
+.pane-click-through .leaflet-interactive {
+  pointer-events: none !important;
+}
+
+path.casdar-parcel-hovered {
+  filter: drop-shadow(0 0 3px rgba(15, 23, 42, 0.92));
+}
+
+.ilot-map-tooltip {
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ilot-map-tooltip::before {
+  display: none;
+}
+
+/* =========================================================================
+   4. INFO-BULLES (POPUPS) DÉPLAÇABLES & BOUTON CIBLE GOOGLE MAPS
+   ========================================================================= */
+.leaflet-popup-content-wrapper {
+  padding: 0 !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.32), 0 4px 10px -2px rgba(15, 23, 42, 0.16) !important;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+  min-width: 260px;
+  max-width: 345px;
+  line-height: 1.4;
+}
+
+.leaflet-popup-close-button {
+  color: #cbd5e1 !important;
+  top: 7px !important;
+  right: 8px !important;
+  width: 22px !important;
+  height: 22px !important;
+  font-size: 18px !important;
+  line-height: 20px !important;
+  border-radius: 6px;
+  z-index: 10;
+}
+
+.leaflet-popup-close-button:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.15) !important;
+}
+
+.popup-drag-handle {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #f8fafc;
+  padding: 8px 32px 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.popup-drag-handle:active {
+  cursor: grabbing;
+}
+
+.popup-drag-handle .drag-grip {
+  color: #94a3b8;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.leaflet-popup.popup-detached .leaflet-popup-tip-container {
+  opacity: 0.25;
+}
+
+/* Bouton cible d'itinéraire / vue Google Maps */
+.btn-gmaps-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.btn-gmaps-target:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.btn-gmaps-target:hover i {
+  color: #ffffff !important;
+}
+
+/* =========================================================================
+   5. POIGNÉES D'ÉDITION GÉOMÉTRIQUE (LIMITES & PÉRIMÈTRES / COULOIRS)
+   ========================================================================= */
+.vertex-handle {
+  width: 12px !important;
+  height: 12px !important;
+  margin-left: -6px !important;
+  margin-top: -6px !important;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #10b981 !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  cursor: grab;
+}
+
+.vertex-handle-midpoint {
+  width: 10px !important;
+  height: 10px !important;
+  margin-left: -5px !important;
+  margin-top: -5px !important;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 2px dashed #0284c7;
+  cursor: copy;
+}
+
+.couloir-waypoint-handle {
+  width: 14px !important;
+  height: 14px !important;
+  margin-left: -7px !important;
+  margin-top: -7px !important;
+  border-radius: 9999px;
+  background: #f59e0b;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: grab;
+}
+
+/* =========================================================================
+   6. ICÔNES D'AIDE (ⓘ), CARTES PROJETS, ZONE DE DÉPÔT FEU & SYNTHÈSE
+   ========================================================================= */
+.info-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.info-help-btn:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.project-selector-card {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.project-selector-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.15);
+}
+
+.project-selector-card.is-selected {
+  border-color: #0284c7;
+  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.22);
+}
+
+.fire-dropzone.drag-over {
+  border-color: #ea580c !important;
+  background-color: #fff7ed !important;
+}
+
+.synthesis-table th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #f8fafc;
+}
+
+/* =========================================================================
+   7. MODE PRÉSENTATION, TOASTS, VISIBILITÉ PAR RÔLE & ERGONOMIE MOBILE
+   ========================================================================= */
+body.presentation-mode #topbar,
+body.presentation-mode #sidebar,
+body.presentation-mode #sidebar-backdrop {
+  display: none !important;
+}
+
+body.presentation-mode #presentation-banner {
+  display: flex !important;
+}
+
+body[data-role="visitor"] #ilots-list-container,
+#filter-result-box {
+  display: none !important;
+}
+
+@keyframes slideInToast {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-enter {
+  animation: slideInToast 0.2s ease-out forwards;
+}
+
+#btn-toggle-sidebar {
+  touch-action: manipulation;
+}
+
+@media (max-width: 1023.98px) {
+  html,
+  body {
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  /* Le tiroir MENU s'ouvre proprement sous la barre noire (56px / 3.5rem) */
+  #sidebar,
+  #sidebar-backdrop {
+    top: 3.5rem !important;
+    bottom: 0 !important;
+    height: calc(100vh - 3.5rem) !important;
+    height: calc(100dvh - 3.5rem) !important;
+  }
+
+  /* Barre haute mobile épurée entre le bouton MENU / logo et les boutons de session */
+  #topbar .topbar-desktop-only,
+  #topbar .leading-tight,
+  #topbar nav[aria-label="Zooms rapides"],
+  #btn-refresh-data,
+  #btn-presentation-mode,
+  #topbar #supabase-status-badge {
+    display: none !important;
+  }
+
+  #topbar div:has(> #supabase-status-badge) {
+    display: none !important;
+  }
+
+  /* Conserver la barre de raccourcis dans le tiroir MENU sur mobile et tablette */
+  #sidebar > div.md\:hidden {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 639.98px) {
+  #user-session-box #btn-my-profile span,
+  #user-session-box #btn-logout span,
+  #user-session-box #btn-open-synthesis span,
+  #user-session-box #btn-open-project-admin span,
+  #user-session-box #btn-open-messages > span:not(#messages-unread-badge) {
+    display: none !important;
+  }
+
+  #user-session-box {
+    padding-left: 0.45rem !important;
+    gap: 0.25rem !important;
+  }
+
+  #user-display-name {
+    max-width: 82px !important;
+  }
+}
