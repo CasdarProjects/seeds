@@ -1,6 +1,7 @@
 // =========================================================================
-// CASDAR PROJECT — MODULE 05 : SYNCHRO SUPABASE, IMPORT COMMUNE (RPG & FORÊT),
-// ASSISTANT FEU COPERNICUS (.ZIP / GEOJSON), MESSAGERIE, JOURNAL & SYNTHÈSE CSV
+// CASDAR PROJECT — MODULE 05 (PARTIE 1 / 2) : SYNCHRO SUPABASE DURCIE (A1,
+// A3, A10), VUE NATIONALE MASTER (POINTS COLORÉS), CORBEILLE, ACTIONS EN LOT
+// & IMPORTATEUR PAR COMMUNE (AFFICHAGE CODE POSTAL, INSEE EN ARRIÈRE-PLAN)
 // =========================================================================
 
 const rpgImpSelectedCommunes = new Map();
@@ -8,6 +9,7 @@ let rpgImpLastSearchResults = [];
 let rpgImpPreviewRows = [];
 let activeAuditRoleTab = 'adherent';
 let hideAdminUntouchedImportsInLog = true;
+let notamRealtimeDebounceTimer = null;
 
 let fireAssistantParsedDraft = {
   outerFc: null,
@@ -18,12 +20,13 @@ let fireAssistantParsedDraft = {
 };
 
 // =========================================================================
-// 1. SYNCHRONISATION SUPABASE, BBOX PAGINÉE, RETOUR PROSPECTION & LOT
+// 1. SYNCHRONISATION SUPABASE, VUE NATIONALE, BBOX, RETOUR PROSPECTION & LOT
 // =========================================================================
 function normalizeCloudParcelRow(row, contactsMap = null) {
-  if (!row || !row.id) return null;
+  if (!row || !row.id || !isValidSafeParcelId(row.id)) return null;
   const d = (row.data && typeof row.data === 'object') ? row.data : {};
-  const projetSlug = String(row.projet_slug || d.projet_slug || 'autoroute-pluie').trim();
+  const rawSlug = String(row.projet_slug || d.projet_slug || 'autoroute-pluie').trim().toLowerCase();
+  const projetSlug = isValidProjectSlug(rawSlug) ? rawSlug : 'autoroute-pluie';
 
   let geom = extractPureGeometry(d.geometry || d.geojson || d.feature || d.geom || null);
   if (!geom && Array.isArray(d.coords) && d.coords.length >= 3) {
@@ -32,38 +35,32 @@ function normalizeCloudParcelRow(row, contactsMap = null) {
     geom = { type: 'Polygon', coordinates: [ring] };
   }
 
+  // Correctif A3 : coordonnées lues uniquement depuis la table isolée adhesions_contacts
   const externalContact = contactsMap && contactsMap.has(row.id) ? contactsMap.get(row.id) : null;
-  const rawApplicant = externalContact || (d.applicant && typeof d.applicant === 'object' ? d.applicant : null);
 
-  const rawStatus = row.status || d.status || (rawApplicant ? 'demande_adhesion' : 'a_verifier');
-  const status = STATUS_CONFIG[rawStatus] ? rawStatus : (rawApplicant ? 'demande_adhesion' : 'a_verifier');
+  const rawStatus = row.status || d.status || (externalContact ? 'demande_adhesion' : 'a_verifier');
+  const status = STATUS_CONFIG[rawStatus] ? rawStatus : (externalContact ? 'demande_adhesion' : 'a_verifier');
   const family = getStatusFamily(status);
 
-  let ownerUid = row.user_id || rawApplicant?.user_id || d.user_id || null;
-  const applicantEmail = String(rawApplicant?.email || '').trim().toLowerCase();
-  const myEmail = String(currentUser?.email || currentProfil?.email || '').trim().toLowerCase();
-
-  const matchedByEmail = Boolean(currentUser && myEmail && applicantEmail && applicantEmail === myEmail);
-  const isOwner = Boolean(currentUser && ((ownerUid && ownerUid === currentUser.id) || matchedByEmail));
-  if (!ownerUid && matchedByEmail && currentUser) {
-    ownerUid = currentUser.id;
-  }
+  // Correctif A10 : propriété déduite exclusivement de user_id (jamais de l'e-mail libre)
+  const ownerUid = row.user_id || externalContact?.user_id || null;
+  const isOwner = Boolean(currentUser && ownerUid && ownerUid === currentUser.id);
 
   let applicant = null;
   if (family === 'adhesion') {
-    if (rawApplicant) {
-      const prenom = String(rawApplicant.prenom || '').trim();
-      const nom = String(rawApplicant.nom || '').trim();
-      const fullName = [prenom, nom].filter(Boolean).join(' ').trim() || String(rawApplicant.name || '').trim();
+    if (externalContact) {
+      const prenom = String(externalContact.prenom || '').trim();
+      const nom = String(externalContact.nom || '').trim();
+      const fullName = [prenom, nom].filter(Boolean).join(' ').trim() || String(externalContact.name || '').trim();
       applicant = {
         user_id: ownerUid,
         prenom,
         nom,
         name: fullName,
-        exploitation: String(rawApplicant.exploitation || '').trim(),
-        phone: String(rawApplicant.phone || rawApplicant.telephone || '').trim(),
-        email: applicantEmail,
-        submitted_at: rawApplicant.submitted_at || rawApplicant.submittedAt || row.updated_at || null
+        exploitation: String(externalContact.exploitation || '').trim(),
+        phone: String(externalContact.phone || externalContact.telephone || '').trim(),
+        email: String(externalContact.email || '').trim().toLowerCase(),
+        submitted_at: externalContact.submitted_at || externalContact.submittedAt || row.updated_at || null
       };
     } else if (isOwner) {
       applicant = buildProfilContactFallback();
@@ -72,7 +69,7 @@ function normalizeCloudParcelRow(row, contactsMap = null) {
 
   const dateStr = formatToDateStr(d.dateStr || applicant?.submitted_at || row.updated_at);
 
-  // Exclusion systématique des zones rouges drone (0 ha) et contrôle géodésique V11
+  // Exclusion systématique des zones rouges drone (0 ha) et contrôle géodésique
   let surfaceHa = 0;
   if (status !== 'interdiction') {
     const rawHa = Number(d.surfaceHa) || 0;
@@ -87,6 +84,7 @@ function normalizeCloudParcelRow(row, contactsMap = null) {
   const rawChecklist = (d.checklist && typeof d.checklist === 'object') ? d.checklist : {};
   const rawCulture = String(d.culture || d.rpg || '').trim();
   const normalizedCulture = rawCulture ? normalizeCultureFormatB(rawCulture) : '';
+  const notamExpiresAt = String(d.notam_expires_at || '').trim();
 
   return {
     id: String(row.id),
@@ -105,6 +103,7 @@ function normalizeCloudParcelRow(row, contactsMap = null) {
     culture: normalizedCulture,
     rawCultureDb: rawCulture,
     note: String(d.note || d.notes || '').trim(),
+    notam_expires_at: notamExpiresAt,
     checklist: {
       acces: Boolean(rawChecklist.acces ?? d.chkAcces ?? false),
       obstacle: Boolean(rawChecklist.obstacle ?? d.chkObstacle ?? false),
@@ -130,7 +129,7 @@ function computeFallbackGlobalSurfaces(parcelList) {
       trashCount += 1;
       return;
     }
-    if (p.status === 'interdiction') return;
+    if (p.status === 'interdiction' || isNotamParcelExpiredClient(p)) return;
 
     const ha = Number(p.surfaceHa) || 0;
     if (p.family === 'adhesion') {
@@ -177,6 +176,7 @@ async function loadGlobalSurfaces() {
   }
 }
 
+// Correctif A3 : filtre explicite sur user_id pour les contacts et parcelles propres de l'adhérent
 async function loadAdherentOwnParcels() {
   if (!supabaseClient || !currentUser || !isAdherent()) {
     adherentOwnParcels = [];
@@ -186,10 +186,16 @@ async function loadAdherentOwnParcels() {
 
   try {
     const contactsMap = new Map();
-    const { data: contactRows } = await supabaseClient.from('adhesions_contacts').select('*');
+    const { data: contactRows } = await supabaseClient
+      .from('adhesions_contacts')
+      .select('*')
+      .eq('user_id', currentUser.id);
+
     if (Array.isArray(contactRows)) {
       contactRows.forEach((c) => {
-        if (c?.parcelle_id) contactsMap.set(c.parcelle_id, c);
+        if (c?.parcelle_id && isValidSafeParcelId(c.parcelle_id)) {
+          contactsMap.set(c.parcelle_id, c);
+        }
       });
     }
 
@@ -199,20 +205,13 @@ async function loadAdherentOwnParcels() {
       .eq('user_id', currentUser.id);
 
     const rowsById = new Map();
-    (ownRows || []).forEach((r) => { if (r?.id) rowsById.set(r.id, r); });
-
-    const extraIds = Array.from(contactsMap.keys()).filter((pid) => !rowsById.has(pid));
-    if (extraIds.length > 0) {
-      const { data: extraRows } = await supabaseClient
-        .from('parcelles')
-        .select('id, projet_slug, user_id, status, family, deleted, updated_at, data')
-        .in('id', extraIds);
-      (extraRows || []).forEach((r) => { if (r?.id) rowsById.set(r.id, r); });
-    }
+    (ownRows || []).forEach((r) => {
+      if (r?.id && isValidSafeParcelId(r.id)) rowsById.set(r.id, r);
+    });
 
     adherentOwnParcels = Array.from(rowsById.values())
       .map((r) => normalizeCloudParcelRow(r, contactsMap))
-      .filter((p) => p && (p.isOwner || p.user_id === currentUser.id));
+      .filter((p) => p && p.user_id === currentUser.id);
 
     updateGlobalSurfacesUI();
     return adherentOwnParcels;
@@ -247,13 +246,20 @@ async function fetchContactsForParcelIds(parcelIds = []) {
   const contactsMap = new Map();
   if (!supabaseClient || !currentUser || parcelIds.length === 0) return contactsMap;
 
+  const safeIds = parcelIds.filter((id) => isValidSafeParcelId(id));
   const CHUNK = 250;
-  for (let i = 0; i < parcelIds.length; i += CHUNK) {
-    const slice = parcelIds.slice(i, i + CHUNK);
-    const { data } = await supabaseClient
+  for (let i = 0; i < safeIds.length; i += CHUNK) {
+    const slice = safeIds.slice(i, i + CHUNK);
+    let query = supabaseClient
       .from('adhesions_contacts')
       .select('*')
       .in('parcelle_id', slice);
+
+    if (!isAnyAdmin()) {
+      query = query.eq('user_id', currentUser.id);
+    }
+
+    const { data } = await query;
     if (Array.isArray(data)) {
       data.forEach((c) => {
         if (c?.parcelle_id) contactsMap.set(c.parcelle_id, c);
@@ -292,6 +298,44 @@ async function fetchBboxParcelsAllPages(bboxArgs) {
   return allRows;
 }
 
+// Chargement ultra-léger des centroïdes colorés pour la Vue nationale Master
+async function fetchNationalOverviewPointsAllPages() {
+  if (!supabaseClient || !isMaster()) return [];
+  const PAGE_SIZE = 2000;
+  let allPts = [];
+  let from = 0;
+
+  for (let page = 0; page < 25; page += 1) {
+    const query = supabaseClient.rpc('get_national_parcelles_overview');
+    if (typeof query.range !== 'function') {
+      const single = await query;
+      if (single.error) throw single.error;
+      allPts = Array.isArray(single.data) ? single.data : [];
+      break;
+    }
+    const { data, error } = await query.range(from, from + PAGE_SIZE - 1);
+    if (error) {
+      if (page === 0) {
+        const fallback = await supabaseClient.rpc('get_national_parcelles_overview');
+        if (fallback.error) throw fallback.error;
+        allPts = Array.isArray(fallback.data) ? fallback.data : [];
+      }
+      break;
+    }
+    const batch = Array.isArray(data) ? data : [];
+    allPts = allPts.concat(batch);
+    if (batch.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  return allPts.filter((pt) =>
+    pt &&
+    isValidSafeParcelId(pt.id) &&
+    Number.isFinite(Number(pt.center_lat)) &&
+    Number.isFinite(Number(pt.center_lng))
+  );
+}
+
 async function fetchParcelsFromCloud(forceReload = true) {
   if (welcomePortalOpenOnBoot) return;
   if (!supabaseClient || !map) {
@@ -311,10 +355,88 @@ async function fetchParcelsFromCloud(forceReload = true) {
   const activeSlug = getActiveProjectSlug();
 
   try {
+    // 1. Cas particulier : Vue nationale Master (points colorés sous zoom 13, polygones BBOX dès zoom 13)
+    if (isNationalMasterView && isMaster()) {
+      adminAllParcelsLoaded = false;
+
+      if (forceReload || !nationalOverviewLoaded) {
+        try {
+          const [pts] = await Promise.all([
+            fetchNationalOverviewPointsAllPages(),
+            loadGlobalSurfaces()
+          ]);
+          nationalOverviewPoints = pts;
+          nationalOverviewLoaded = true;
+        } catch (natErr) {
+          console.warn('RPC get_national_parcelles_overview indisponible, repli BBOX :', natErr);
+          nationalOverviewLoaded = false;
+        }
+      }
+
+      const needPolygonsInNational =
+        uiState.showTrash ||
+        !nationalOverviewLoaded ||
+        map.getZoom() >= NATIONAL_VIEW_POLYGON_MIN_ZOOM;
+
+      if (!needPolygonsInNational) {
+        parcels = [];
+        parcelsById = new Map();
+        const countablePts = nationalOverviewPoints.filter((pt) => pt.status !== 'interdiction').length;
+        setSupabaseBadgeState('ok', `Vue nationale (${countablePts} pts)`);
+        if (typeof refreshDynamicAdminSubfilters === 'function') refreshDynamicAdminSubfilters();
+        updateGlobalSurfacesUI();
+        if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
+        return;
+      }
+
+      const paddedBounds = map.getBounds().pad(0.20);
+      const bboxArgs = {
+        min_lat: Math.max(-90, paddedBounds.getSouth()),
+        min_lng: Math.max(-180, paddedBounds.getWest()),
+        max_lat: Math.min(90, paddedBounds.getNorth()),
+        max_lng: Math.min(180, paddedBounds.getEast()),
+        p_projet_slug: null
+      };
+
+      const bboxRows = await fetchBboxParcelsAllPages(bboxArgs);
+      const adhIds = (bboxRows || []).filter((r) => r.family === 'adhesion').map((r) => r.id);
+      const contactsMap = await fetchContactsForParcelIds(adhIds);
+      const loadedNationalParcels = (bboxRows || [])
+        .map((r) => normalizeCloudParcelRow(r, contactsMap))
+        .filter((p) => p && (!p.deleted ? !isNotamParcelExpiredClient(p) : true));
+
+      if (!nationalOverviewLoaded) {
+        nationalOverviewPoints = loadedNationalParcels
+          .filter((p) => !p.deleted && p.geometry)
+          .map((p) => {
+            const c = getGeometryCenterLatLng(p.geometry);
+            return c ? {
+              id: p.id,
+              projet_slug: p.projet_slug,
+              status: p.status,
+              family: p.family,
+              commune: p.commune,
+              surface_ha: p.surfaceHa,
+              center_lat: c.lat,
+              center_lng: c.lng
+            } : null;
+          })
+          .filter(Boolean);
+      }
+
+      parcels = loadedNationalParcels;
+      parcelsById = new Map(parcels.map((p) => [p.id, p]));
+      setSupabaseBadgeState('ok', `Vue nationale (zoom local · ${parcels.length})`);
+      if (typeof refreshDynamicAdminSubfilters === 'function') refreshDynamicAdminSubfilters();
+      updateGlobalSurfacesUI();
+      if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
+      return;
+    }
+
     let loadedParcels = [];
 
     if (isAdmin() && !isNationalMasterView && activeSlug) {
-      // Mode Admin sur un projet précis : chargement complet du secteur sans BBOX
+      // 2. Mode Admin sur un projet précis : chargement complet du secteur sans BBOX
       const tableRows = await fetchAllRowsPaginated(
         'parcelles',
         'id, projet_slug, user_id, status, family, deleted, updated_at, data',
@@ -326,12 +448,12 @@ async function fetchParcelsFromCloud(forceReload = true) {
 
       loadedParcels = tableRows
         .map((r) => normalizeCloudParcelRow(r, contactsMap))
-        .filter(Boolean);
+        .filter((p) => p && (p.deleted || !isNotamParcelExpiredClient(p)));
 
       adminAllParcelsLoaded = true;
       computeFallbackGlobalSurfaces(loadedParcels);
     } else {
-      // Mode Visiteur, Adhérent OU Vue nationale Master : chargement BBOX paginé
+      // 3. Mode Visiteur ou Adhérent : chargement BBOX paginé via RPC anonymisée
       adminAllParcelsLoaded = false;
       const paddedBounds = map.getBounds().pad(0.20);
       const bboxArgs = {
@@ -348,14 +470,8 @@ async function fetchParcelsFromCloud(forceReload = true) {
         loadGlobalSurfaces()
       ]);
 
-      let contactsMap = null;
-      if (isMaster() && isNationalMasterView) {
-        const adhIds = (bboxRows || []).filter((r) => r.family === 'adhesion').map((r) => r.id);
-        contactsMap = await fetchContactsForParcelIds(adhIds);
-      }
-
       loadedParcels = (bboxRows || [])
-        .map((r) => normalizeCloudParcelRow(r, contactsMap))
+        .map((r) => normalizeCloudParcelRow(r, null))
         .filter(Boolean);
 
       if (isAdherent() && Array.isArray(ownList) && ownList.length > 0) {
@@ -372,6 +488,7 @@ async function fetchParcelsFromCloud(forceReload = true) {
           .select('id, projet_slug, user_id, status, family, deleted, updated_at, data')
           .eq('deleted', true);
         if (activeSlug) trashQuery = trashQuery.eq('projet_slug', activeSlug);
+        if (!isAdmin()) trashQuery = trashQuery.eq('user_id', currentUser.id);
 
         const { data: trashRows } = await trashQuery;
         if (Array.isArray(trashRows) && trashRows.length > 0) {
@@ -434,7 +551,8 @@ async function syncParcelToCloud(parcel, contactInfo = null, options = {}) {
     return false;
   }
 
-  const projetSlug = String(parcel.projet_slug || getActiveProjectSlug() || 'autoroute-pluie').trim();
+  const rawSlug = String(parcel.projet_slug || getActiveProjectSlug() || 'autoroute-pluie').trim().toLowerCase();
+  const projetSlug = isValidProjectSlug(rawSlug) ? rawSlug : 'autoroute-pluie';
   const userIsProjAdmin = canAdminProject(projetSlug);
 
   const keepAdherentStatus = Boolean(!userIsProjAdmin && options.preserveAdherentStatus && STATUS_CONFIG[parcel.status]);
@@ -459,6 +577,12 @@ async function syncParcelToCloud(parcel, contactInfo = null, options = {}) {
     ? dateStr
     : (String(parcel.name || '.').trim() || '.');
 
+  const safeId = sanitizeSafeParcelId(
+    parcel.id,
+    effectiveStatus === 'interdiction' ? 'uas' : (effectiveFamily === 'adhesion' ? 'adh' : 'ilot')
+  );
+
+  // Correctif A3 : aucune coordonnée personnelle dans parcelles.data
   const dataPayload = {
     projet_slug: projetSlug,
     geometry: simplifiedGeom,
@@ -478,8 +602,12 @@ async function syncParcelToCloud(parcel, contactInfo = null, options = {}) {
     }
   };
 
+  if (effectiveStatus === 'interdiction' && parcel.notam_expires_at) {
+    dataPayload.notam_expires_at = String(parcel.notam_expires_at).trim();
+  }
+
   const rowPayload = {
-    id: parcel.id || generateParcelId('ilot'),
+    id: safeId,
     projet_slug: projetSlug,
     user_id: ownerUserId,
     status: effectiveStatus,
@@ -495,13 +623,17 @@ async function syncParcelToCloud(parcel, contactInfo = null, options = {}) {
       .upsert(rowPayload, { onConflict: 'id' });
     if (parcelErr) throw parcelErr;
 
+    parcel.id = safeId;
+
     if (effectiveFamily === 'adhesion' && contactInfo) {
       const prenom = String(contactInfo.prenom || '').trim();
       const nom = String(contactInfo.nom || '').trim();
       const fullName = [prenom, nom].filter(Boolean).join(' ').trim() || String(contactInfo.name || '').trim();
       const exploitation = String(contactInfo.exploitation || '').trim();
       const phone = String(contactInfo.phone || '').trim();
-      const email = String(contactInfo.email || '').trim().toLowerCase();
+      const email = (!userIsProjAdmin && currentUser.email)
+        ? currentUser.email.trim().toLowerCase()
+        : String(contactInfo.email || '').trim().toLowerCase();
 
       if (prenom || nom || fullName || exploitation || phone || email || ownerUserId) {
         const { error: contactErr } = await supabaseClient
@@ -734,8 +866,9 @@ async function maybeReturnFullParcelToProspection(parcel) {
   }
 }
 
-// --- Corbeille, Suppression & Actions en Lot par paquets de 80 (V10) ---
+// --- Corbeille, Suppression & Actions en Lot par paquets de 80 ---
 window.moveParcelToTrash = async function moveParcelToTrash(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const parcel = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!parcel || !canUserEditParcel(parcel)) return;
 
@@ -777,6 +910,7 @@ window.moveParcelToTrash = async function moveParcelToTrash(parcelId) {
 };
 
 window.restoreParcelFromTrash = async function restoreParcelFromTrash(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const parcel = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!parcel || !canUserEditParcel(parcel)) return;
 
@@ -804,6 +938,7 @@ window.restoreParcelFromTrash = async function restoreParcelFromTrash(parcelId) 
 };
 
 window.hardDeleteParcel = async function hardDeleteParcel(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const parcel = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!parcel || !canUserEditParcel(parcel)) return;
 
@@ -857,7 +992,7 @@ async function emptyAllTrash() {
 
 async function applyBatchStatusChange() {
   if (!isAdmin() || !supabaseClient) return;
-  const ids = Array.from(batchSelectedIds || []);
+  const ids = Array.from(batchSelectedIds || []).filter((id) => isValidSafeParcelId(id));
   if (ids.length === 0) {
     showToast('Cochez au moins un îlot dans la liste.', 'warning');
     return;
@@ -887,6 +1022,23 @@ async function applyBatchStatusChange() {
       const nextHa = targetStatus === 'interdiction'
         ? 0
         : (Number(p.surfaceHa) > 0 ? p.surfaceHa : computeGeojsonAreaHa(p.geometry));
+      const dataObj = {
+        projet_slug: p.projet_slug || getActiveProjectSlug() || 'autoroute-pluie',
+        geometry: p.geometry,
+        name: targetFamily === 'adhesion' ? p.dateStr : (p.name || '.'),
+        dateStr: p.dateStr,
+        status: targetStatus,
+        family: targetFamily,
+        commune: p.commune,
+        cadastreRef: p.cadastreRef,
+        surfaceHa: nextHa,
+        culture: p.culture,
+        note: p.note,
+        checklist: p.checklist
+      };
+      if (targetStatus === 'interdiction' && p.notam_expires_at) {
+        dataObj.notam_expires_at = p.notam_expires_at;
+      }
       return {
         id: p.id,
         projet_slug: p.projet_slug || getActiveProjectSlug() || 'autoroute-pluie',
@@ -895,20 +1047,7 @@ async function applyBatchStatusChange() {
         family: targetFamily,
         deleted: Boolean(p.deleted),
         updated_at: nowIso,
-        data: {
-          projet_slug: p.projet_slug || getActiveProjectSlug() || 'autoroute-pluie',
-          geometry: p.geometry,
-          name: targetFamily === 'adhesion' ? p.dateStr : (p.name || '.'),
-          dateStr: p.dateStr,
-          status: targetStatus,
-          family: targetFamily,
-          commune: p.commune,
-          cadastreRef: p.cadastreRef,
-          surfaceHa: nextHa,
-          culture: p.culture,
-          note: p.note,
-          checklist: p.checklist
-        }
+        data: dataObj
       };
     });
 
@@ -936,7 +1075,7 @@ async function applyBatchStatusChange() {
 
 async function applyBatchMoveToTrash() {
   if (!isAdmin() || !supabaseClient) return;
-  const ids = Array.from(batchSelectedIds || []);
+  const ids = Array.from(batchSelectedIds || []).filter((id) => isValidSafeParcelId(id));
   if (ids.length === 0) {
     showToast('Cochez au moins un îlot à mettre à la corbeille.', 'warning');
     return;
@@ -1004,10 +1143,21 @@ function initRealtimeSubscription() {
     }, 650);
   };
 
+  const triggerNotamSearchesRefresh = () => {
+    if (welcomePortalOpenOnBoot || isNationalMasterView || !isAdmin()) return;
+    if (notamRealtimeDebounceTimer) clearTimeout(notamRealtimeDebounceTimer);
+    notamRealtimeDebounceTimer = setTimeout(() => {
+      if (typeof window.loadProjectNotamSearches === 'function') {
+        window.loadProjectNotamSearches(getActiveProjectSlug());
+      }
+    }, 500);
+  };
+
   realtimeChannel = supabaseClient
     .channel('casdar-multi-sync')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'parcelles' }, triggerRealtimeRefresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'adhesions_contacts' }, triggerRealtimeRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notam_recherches' }, triggerNotamSearchesRefresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projets' }, () => {
       loadProjectsCatalogAndSynthesis();
     })
@@ -1015,7 +1165,7 @@ function initRealtimeSubscription() {
 }
 
 // =========================================================================
-// 2. IMPORTATEUR PAR COMMUNE (RPG AGRICULTURE & BD FORÊT × ZONE BRÛLÉE)
+// 2. IMPORTATEUR PAR COMMUNE (CODE POSTAL EN AFFICHAGE, INSEE EN COULISSES)
 // =========================================================================
 function getProjectLastImportStorageKey() {
   const slug = getActiveProjectSlug() || 'autoroute-pluie';
@@ -1075,12 +1225,15 @@ function renderRpgImpSelectedCommunes() {
     return;
   }
 
-  box.innerHTML = Array.from(rpgImpSelectedCommunes.values()).map((c) => `
-    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-100 text-sky-950 border border-sky-300 font-bold">
-      <span>${escapeHtml(c.nom)} (${escapeHtml(c.code)})</span>
-      <button type="button" data-rpg-imp-remove="${escapeHtml(c.code)}" class="text-sky-700 hover:text-red-600 font-extrabold">✕</button>
-    </span>
-  `).join('');
+  box.innerHTML = Array.from(rpgImpSelectedCommunes.values()).map((c) => {
+    const displayLabel = formatCommuneWithCp(c.nom, c.cp, c.code);
+    return `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-100 text-sky-950 border border-sky-300 font-bold">
+        <span>${escapeHtml(displayLabel)}</span>
+        <button type="button" data-rpg-imp-remove="${escapeHtml(c.code)}" class="text-sky-700 hover:text-red-600 font-extrabold">✕</button>
+      </span>
+    `;
+  }).join('');
 
   box.querySelectorAll('[data-rpg-imp-remove]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1108,18 +1261,23 @@ async function searchRpgImportCommunes() {
     return;
   }
 
-  list.innerHTML = results.map((c) => `
-    <button type="button" data-rpg-imp-add="${escapeHtml(c.code)}"
-      class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-300 text-xs font-semibold text-slate-800">
-      + ${escapeHtml(c.nom)} (${escapeHtml(c.code)})
-    </button>
-  `).join('');
+  list.innerHTML = results.map((c) => {
+    const cp = extractPrimaryPostalCode(c, c.code);
+    const displayLabel = formatCommuneWithCp(c.nom, cp, c.code);
+    return `
+      <button type="button" data-rpg-imp-add="${escapeHtml(c.code)}"
+        class="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-300 text-xs font-semibold text-slate-800">
+        + ${escapeHtml(displayLabel)}
+      </button>
+    `;
+  }).join('');
 
   list.querySelectorAll('[data-rpg-imp-add]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const found = rpgImpLastSearchResults.find((x) => x.code === btn.getAttribute('data-rpg-imp-add'));
       if (found) {
-        rpgImpSelectedCommunes.set(found.code, { code: found.code, nom: found.nom });
+        const cp = extractPrimaryPostalCode(found, found.code);
+        rpgImpSelectedCommunes.set(found.code, { code: found.code, nom: found.nom, cp });
         renderRpgImpSelectedCommunes();
       }
     });
@@ -1205,22 +1363,23 @@ async function previewRpgImportFromIgn() {
 
     for (let i = 0; i < communesList.length; i += 1) {
       const com = communesList[i];
-      logRpgImporter(`• [${i + 1}/${communesList.length}] ${com.nom} (${com.code}) : lecture du contour communal…`);
+      const comDisplay = formatCommuneWithCp(com.nom, com.cp, com.code);
+      logRpgImporter(`• [${i + 1}/${communesList.length}] ${comDisplay} : lecture du contour communal…`);
 
       const comData = await fetchCommuneContourByInsee(com.code);
-      if (!comData?.contour) throw new Error(`Géométrie absente pour ${com.nom}`);
+      if (!comData?.contour) throw new Error(`Géométrie absente pour ${comDisplay}`);
 
       let targetZoneFeature = turf.feature(comData.contour);
       if (fireFeature) {
         if (!turf.booleanIntersects(targetZoneFeature, fireFeature)) {
-          logRpgImporter(`  → Commune située hors du périmètre brûlé actif (0 ha).`);
+          logRpgImporter('   → Commune située hors du périmètre brûlé actif (0 ha).');
           setRpgImporterProgress(Math.round(((i + 1) / communesList.length) * 100));
           continue;
         }
         const interZone = turf.intersect(targetZoneFeature, fireFeature);
         const cleanZone = safeCleanDiffGeom(interZone, false);
         if (!cleanZone) {
-          logRpgImporter(`  → Aucune intersection exploitable avec le périmètre brûlé.`);
+          logRpgImporter('   → Aucune intersection exploitable avec le périmètre brûlé.');
           continue;
         }
         targetZoneFeature = turf.feature(cleanZone);
@@ -1264,10 +1423,9 @@ async function previewRpgImportFromIgn() {
 
         const rawFid = String(
           feat.id || props.ID || props.FID || props.id_parcel || `${j}_${Math.round(computeGeojsonAreaHa(feat) * 100)}`
-        ).replace(/[^a-zA-Z0-9_-]/g, '_');
+        ).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 64);
 
         let targetGeom = null;
-        // En Forêt avec découpe sur le feu OU en mode "clip", on découpe exactement sur targetZoneFeature
         if (foret && fireFeature) {
           try {
             const fBbox = turf.bbox(feat);
@@ -1298,7 +1456,7 @@ async function previewRpgImportFromIgn() {
         if (surfaceHa < 0.02) continue;
 
         const prefix = foret ? `for_${foretSource === 'foret_publique' ? 'onf' : 'bdf'}` : 'rpg';
-        const deterministicId = `${prefix}_${slug}_${com.code}_${rawFid}`;
+        const deterministicId = sanitizeSafeParcelId(`${prefix}_${slug}_${com.code}_${rawFid}`, prefix);
 
         if (parcelsById.has(deterministicId)) {
           skippedExistingCount += 1;
@@ -1338,7 +1496,7 @@ async function previewRpgImportFromIgn() {
         totalNewHa += surfaceHa;
       }
 
-      logRpgImporter(`  → ${comNew} nouvel(aux) îlot(s) (${formatHa(comHa)})${comSkipped > 0 ? ` · ${comSkipped} déjà en base préservé(s)` : ''}`);
+      logRpgImporter(`   → ${comNew} nouvel(aux) îlot(s) (${formatHa(comHa)})${comSkipped > 0 ? ` · ${comSkipped} déjà en base préservé(s)` : ''}`);
       setRpgImporterProgress(Math.round(((i + 1) / communesList.length) * 100));
     }
 
@@ -1443,9 +1601,16 @@ async function undoLastRpgImport() {
     return;
   }
 
+  const safeIds = savedBatch.ids.filter((id) => isValidSafeParcelId(id));
+  if (safeIds.length === 0) {
+    localStorage.removeItem(getProjectLastImportStorageKey());
+    refreshLastRpgImportBanner();
+    return;
+  }
+
   const confirmed = await confirmDialog({
-    title: `Annuler le dernier import (${savedBatch.ids.length} îlots) ?`,
-    message: `Les ${savedBatch.ids.length} îlots de prospection importés sur ${savedBatch.communes || 'ce projet'} (${formatHa(savedBatch.totalHa || 0)}) seront retirés de la base (les dossiers d'adhésion ne sont jamais touchés).`,
+    title: `Annuler le dernier import (${safeIds.length} îlots) ?`,
+    message: `Les ${safeIds.length} îlots de prospection importés sur ${savedBatch.communes || 'ce projet'} (${formatHa(savedBatch.totalHa || 0)}) seront retirés de la base (les dossiers d'adhésion ne sont jamais touchés).`,
     confirmText: "Annuler l'import",
     danger: true
   });
@@ -1454,9 +1619,8 @@ async function undoLastRpgImport() {
   isBulkImporting = true;
   setMapStatusPill('Annulation du dernier import en cours…', true);
   try {
-    const ids = savedBatch.ids;
-    for (let i = 0; i < ids.length; i += 150) {
-      const chunk = ids.slice(i, i + 150);
+    for (let i = 0; i < safeIds.length; i += 150) {
+      const chunk = safeIds.slice(i, i + 150);
       const { error } = await supabaseClient
         .from('parcelles')
         .delete()
@@ -1468,8 +1632,8 @@ async function undoLastRpgImport() {
 
     localStorage.removeItem(getProjectLastImportStorageKey());
     refreshLastRpgImportBanner();
-    logRpgImporter(`Dernier import annulé (${ids.length} îlot(s) retirés).`);
-    showToast(`Import annulé : ${ids.length} îlot(s) retirés.`, 'success');
+    logRpgImporter(`Dernier import annulé (${safeIds.length} îlot(s) retirés).`);
+    showToast(`Import annulé : ${safeIds.length} îlot(s) retirés.`, 'success');
   } catch (err) {
     showToast(`Erreur lors de l'annulation : ${err.message}`, 'error');
   } finally {
@@ -1511,6 +1675,23 @@ async function normalizeExistingDatabaseCultures() {
     const nowIso = new Date().toISOString();
     const payloads = toUpdate.map((p) => {
       const normCult = normalizeCultureFormatB(p.rawCultureDb || p.culture);
+      const dataObj = {
+        projet_slug: slug,
+        geometry: p.geometry,
+        name: p.family === 'adhesion' ? p.dateStr : (p.name || '.'),
+        dateStr: p.dateStr,
+        status: p.status,
+        family: p.family,
+        commune: p.commune,
+        cadastreRef: p.cadastreRef,
+        surfaceHa: p.status === 'interdiction' ? 0 : p.surfaceHa,
+        culture: normCult,
+        note: p.note,
+        checklist: p.checklist
+      };
+      if (p.status === 'interdiction' && p.notam_expires_at) {
+        dataObj.notam_expires_at = p.notam_expires_at;
+      }
       return {
         id: p.id,
         projet_slug: slug,
@@ -1519,20 +1700,7 @@ async function normalizeExistingDatabaseCultures() {
         family: p.family,
         deleted: Boolean(p.deleted),
         updated_at: nowIso,
-        data: {
-          projet_slug: slug,
-          geometry: p.geometry,
-          name: p.family === 'adhesion' ? p.dateStr : (p.name || '.'),
-          dateStr: p.dateStr,
-          status: p.status,
-          family: p.family,
-          commune: p.commune,
-          cadastreRef: p.cadastreRef,
-          surfaceHa: p.status === 'interdiction' ? 0 : p.surfaceHa,
-          culture: normCult,
-          note: p.note,
-          checklist: p.checklist
-        }
+        data: dataObj
       };
     });
 
@@ -1553,13 +1721,86 @@ async function normalizeExistingDatabaseCultures() {
 }
 
 // =========================================================================
-// 3. ASSISTANT PAS-À-PAS « NOUVEAU FEU COPERNICUS » SANS LOGICIEL TIERS
+// CASDAR PROJECT — MODULE 05 (PARTIE 2 / 2) : ASSISTANT FEU COPERNICUS
+// SÉCURISÉ (A11), MESSAGERIE & JOURNAL SANS ONCLICK (A1), SYNTHÈSE & EXPORTS
+// CSV PROTÉGÉS ANTI-FORMULES EXCEL (A6) & AMORÇAGE GLOBAL
 // =========================================================================
+
+// =========================================================================
+// 3. ASSISTANT PAS-À-PAS « NOUVEAU FEU COPERNICUS » (ANTI-ZIP-BOMB — A11)
+// =========================================================================
+function inspectZipBufferSafety(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  let offset = 0;
+  let entryCount = 0;
+  let declaredUncompressedTotal = 0;
+
+  while (offset + 30 <= bytes.length) {
+    const sig = view.getUint32(offset, true);
+    if (sig !== 0x04034b50) break;
+
+    entryCount += 1;
+    if (entryCount > 300) {
+      throw new Error("Archive ZIP refusée : trop de fichiers contenus dans l'archive (max. 300).");
+    }
+
+    const compSize = view.getUint32(offset + 18, true);
+    const uncompSize = view.getUint32(offset + 22, true);
+    const nameLen = view.getUint16(offset + 26, true);
+    const extraLen = view.getUint16(offset + 28, true);
+    const dataStart = offset + 30 + nameLen + extraLen;
+    const dataEnd = dataStart + compSize;
+
+    if (dataEnd > bytes.length) {
+      throw new Error('Archive ZIP tronquée ou corrompue.');
+    }
+
+    declaredUncompressedTotal += uncompSize;
+    if (declaredUncompressedTotal > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new Error('Archive ZIP refusée : volume décompressé supérieur au plafond de sécurité (60 Mo).');
+    }
+
+    if (compSize === 0 && uncompSize > 0) {
+      throw new Error('Archive ZIP non supportée (flux ZIP sans taille déclarée).');
+    }
+    if (compSize === 0) break;
+    offset = dataEnd;
+  }
+}
+
+async function readStreamTextWithByteLimit(readableStream, maxBytes, trackerObj) {
+  const reader = readableStream.getReader();
+  const decoder = new TextDecoder('utf-8');
+  const chunks = [];
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunkLen = value ? value.byteLength : 0;
+      trackerObj.totalBytes += chunkLen;
+      if (trackerObj.totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch (_) { /* ignore */ }
+        throw new Error('Décompression interrompue : plafond de sécurité de 60 Mo dépassé.');
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join('');
+  } finally {
+    try { reader.releaseLock(); } catch (_) { /* ignore */ }
+  }
+}
+
 async function extractJsonFilesFromZipBuffer(arrayBuffer) {
+  inspectZipBufferSafety(arrayBuffer);
+
   const bytes = new Uint8Array(arrayBuffer);
   const view = new DataView(arrayBuffer);
   const decoder = new TextDecoder('utf-8');
   const results = [];
+  const tracker = { totalBytes: 0 };
   let offset = 0;
 
   while (offset + 30 < bytes.length) {
@@ -1577,11 +1818,15 @@ async function extractJsonFilesFromZipBuffer(arrayBuffer) {
         const slice = bytes.subarray(dataStart, dataEnd);
         let text = '';
         if (compression === 0) {
+          tracker.totalBytes += slice.byteLength;
+          if (tracker.totalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+            throw new Error('Volume décompressé supérieur à 60 Mo.');
+          }
           text = decoder.decode(slice);
         } else if (compression === 8 && typeof DecompressionStream === 'function') {
           const ds = new DecompressionStream('deflate-raw');
           const stream = new Blob([slice]).stream().pipeThrough(ds);
-          text = await new Response(stream).text();
+          text = await readStreamTextWithByteLimit(stream, MAX_ZIP_UNCOMPRESSED_BYTES, tracker);
         }
         if (text) {
           const parsed = JSON.parse(text);
@@ -1590,7 +1835,9 @@ async function extractJsonFilesFromZipBuffer(arrayBuffer) {
             results.push(parsed);
           }
         }
-      } catch (_) { /* ignore non-GeoJSON JSON */ }
+      } catch (zipErr) {
+        if (/plafond|60 Mo/i.test(String(zipErr?.message || ''))) throw zipErr;
+      }
     }
     if (compSize === 0) break;
     offset = dataEnd;
@@ -1603,7 +1850,12 @@ async function parseCopernicusFireArchive(file, tolerance = 0.00004) {
   let collections = [];
 
   if (nameLow.endsWith('.zip')) {
+    if (file.size > MAX_IMPORT_ZIP_BYTES) {
+      throw new Error('Archive ZIP trop volumineuse (limite fixée à 30 Mo).');
+    }
     const buf = await file.arrayBuffer();
+    inspectZipBufferSafety(buf);
+
     if (typeof window.shp === 'function') {
       try {
         const shpOut = await window.shp(buf);
@@ -1615,6 +1867,9 @@ async function parseCopernicusFireArchive(file, tolerance = 0.00004) {
       collections = await extractJsonFilesFromZipBuffer(buf);
     }
   } else {
+    if (file.size > MAX_IMPORT_JSON_BYTES) {
+      throw new Error('Fichier GeoJSON trop volumineux (limite fixée à 25 Mo).');
+    }
     const parsed = JSON.parse(await file.text());
     if (parsed?.type === 'FeatureCollection') collections = [parsed];
     else if (parsed?.type === 'Feature') collections = [{ type: 'FeatureCollection', features: [parsed] }];
@@ -1750,7 +2005,7 @@ function ensureFireAssistantModalInjected() {
         <div id="fire-ast-dropzone" class="fire-dropzone rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50/50 p-4 text-center space-y-2 cursor-pointer transition">
           <i class="fa-solid fa-file-zipper text-2xl text-orange-600"></i>
           <p class="font-extrabold text-slate-800">Glissez ici l'archive Copernicus Vector data (<code>.zip</code>) ou un fichier <code>.geojson</code></p>
-          <p class="text-[11px] text-slate-500">Détecte automatiquement <code>observedEventA</code>, simplifie la géométrie et sépare le contour global des niveaux de brûlis.</p>
+          <p class="text-[11px] text-slate-500">Détecte automatiquement <code>observedEventA</code>, simplifie la géométrie et sépare le contour global des niveaux de brûlis (max. 30 Mo).</p>
           <input id="fire-ast-file" type="file" accept=".zip,.geojson,.json" class="hidden" />
           <button type="button" id="btn-fire-ast-browse" class="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px]">
             Choisir un fichier (.zip ou .geojson)
@@ -1935,7 +2190,7 @@ window.openFireAssistantModal = function openFireAssistantModal() {
 };
 
 // =========================================================================
-// 4. MESSAGERIE INTERNE À PASTILLE ROUGE & JOURNAL D'ACTIVITÉ SÉPARÉ
+// 4. MESSAGERIE INTERNE À PASTILLE ROUGE & JOURNAL D'ACTIVITÉ (SANS ONCLICK)
 // =========================================================================
 function getMySenderDisplayName() {
   const full = [currentProfil?.prenom, currentProfil?.nom].filter(Boolean).join(' ').trim();
@@ -1996,7 +2251,8 @@ async function sendInternalMessage({ projetSlug = null, parcelleId = null, parce
   const cleanText = String(content || '').trim();
   if (!cleanText) return false;
 
-  const slug = projetSlug || getActiveProjectSlug() || 'autoroute-pluie';
+  const rawSlug = String(projetSlug || getActiveProjectSlug() || 'autoroute-pluie').trim().toLowerCase();
+  const slug = isValidProjectSlug(rawSlug) ? rawSlug : 'autoroute-pluie';
   const adminSender = canAdminProject(slug);
   const targetAdherentId = adminSender ? adherentId : currentUser.id;
 
@@ -2004,6 +2260,8 @@ async function sendInternalMessage({ projetSlug = null, parcelleId = null, parce
     showToast("Sélectionnez d'abord un adhérent destinataire.", 'warning');
     return false;
   }
+
+  const safeParcelId = (parcelleId && isValidSafeParcelId(parcelleId)) ? String(parcelleId).trim() : null;
 
   let resolvedAdhName = adherentName || '';
   if (!resolvedAdhName) {
@@ -2019,7 +2277,7 @@ async function sendInternalMessage({ projetSlug = null, parcelleId = null, parce
 
   const { error } = await supabaseClient.from('messages').insert({
     projet_slug: slug,
-    parcelle_id: parcelleId || null,
+    parcelle_id: safeParcelId,
     parcelle_label: parcelleLabel || null,
     adherent_id: targetAdherentId,
     adherent_name: resolvedAdhName,
@@ -2140,15 +2398,24 @@ function ensureMessagesAndAuditModalsInjected() {
       renderMessagesModalContent();
     });
 
+    // Délégation sécurisée sans onclick (A1) sur les boutons « Voir l'îlot » du fil de messagerie
+    document.getElementById('msg-active-feed')?.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-focus-parcel-id]');
+      if (!btn) return;
+      ev.preventDefault();
+      const pid = btn.getAttribute('data-focus-parcel-id') || '';
+      if (isValidSafeParcelId(pid)) window.focusParcelFromMessage(pid);
+    });
+
     document.getElementById('form-send-internal-msg')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const input = document.getElementById('msg-input-text');
       const parcelSel = document.getElementById('msg-parcel-select');
       const pid = !isAdmin() && parcelSel ? parcelSel.value : '';
-      const pObj = pid ? (parcelsById.get(pid) || adherentOwnParcels.find((x) => x.id === pid)) : null;
+      const pObj = (pid && isValidSafeParcelId(pid)) ? (parcelsById.get(pid) || adherentOwnParcels.find((x) => x.id === pid)) : null;
       const ok = await sendInternalMessage({
         projetSlug: pObj?.projet_slug || getActiveProjectSlug() || 'autoroute-pluie',
-        parcelleId: pid || null,
+        parcelleId: pObj ? pObj.id : null,
         parcelleLabel: pObj ? `${pObj.commune || 'Îlot'} · ${formatHa(pObj.surfaceHa)}` : null,
         adherentId: activeMessageThreadAdherentId,
         content: input?.value || ''
@@ -2160,7 +2427,7 @@ function ensureMessagesAndAuditModalsInjected() {
     });
   }
 
-  // Bouton + Modale Journal d'activité séparé (Adhérents / Équipe) & Maintenance Prospection
+  // Bouton Journal d'activité & Maintenance (déjà présent dans index.html ou injecté en secours)
   const adminGrid = document.querySelector('#admin-toolbar-body .grid');
   if (adminGrid && !document.getElementById('btn-open-audit-log')) {
     const histBtn = document.createElement('button');
@@ -2169,7 +2436,11 @@ function ensureMessagesAndAuditModalsInjected() {
     histBtn.className = 'col-span-2 px-2.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-500 text-amber-950 hover:text-slate-950 text-xs font-bold flex items-center justify-center gap-2 transition';
     histBtn.innerHTML = '<i class="fa-solid fa-clock-rotate-left"></i><span>Journal d’activité &amp; Maintenance</span>';
     adminGrid.appendChild(histBtn);
-    histBtn.addEventListener('click', openActivityAuditModal);
+  }
+  const existingAuditBtn = document.getElementById('btn-open-audit-log');
+  if (existingAuditBtn && !existingAuditBtn._casdarBound) {
+    existingAuditBtn._casdarBound = true;
+    existingAuditBtn.addEventListener('click', openActivityAuditModal);
   }
 
   if (!document.getElementById('modal-audit-log')) {
@@ -2219,6 +2490,15 @@ function ensureMessagesAndAuditModalsInjected() {
       </div>
     `;
     root.appendChild(aWrap);
+
+    // Délégation sécurisée sans onclick (A1) sur les boutons « Localiser » du journal
+    document.getElementById('audit-log-list')?.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-focus-parcel-id]');
+      if (!btn) return;
+      ev.preventDefault();
+      const pid = btn.getAttribute('data-focus-parcel-id') || '';
+      if (isValidSafeParcelId(pid)) window.focusParcelFromMessage(pid);
+    });
 
     const syncAuditRoleTabsUI = () => {
       const isAdh = activeAuditRoleTab === 'adherent';
@@ -2314,7 +2594,10 @@ function renderMessagesModalContent() {
 
     if (newRecipientSel) {
       newRecipientSel.innerHTML = '<option value="">+ Nouveau fil avec un adhérent…</option>' +
-        directory.map((d) => `<option value="${escapeHtml(d.user_id)}">${escapeHtml(d.name)}${d.commune ? ` (${escapeHtml(d.commune)})` : ''}</option>`).join('');
+        directory.map((d) => {
+          const comDisp = d.commune ? formatCommuneWithCp(d.commune, '', d.commune_insee) : '';
+          return `<option value="${escapeHtml(d.user_id)}">${escapeHtml(d.name)}${comDisp ? ` (${escapeHtml(comDisp)})` : ''}</option>`;
+        }).join('');
     }
 
     const threadsMap = new Map();
@@ -2398,12 +2681,13 @@ function renderMessagesModalContent() {
     feedEl.innerHTML = threadMsgs.map((m) => {
       const fromTeam = m.sender_role !== 'adherent';
       const isMe = (admin && fromTeam) || (!admin && !fromTeam);
-      const parcelBtn = m.parcelle_id
-        ? `<button type="button" onclick="focusParcelFromMessage('${escapeHtml(m.parcelle_id)}')"
-             class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/10 hover:bg-slate-900/20 text-[10px] font-bold">
-             <i class="fa-solid fa-location-crosshairs"></i>
-             <span>${escapeHtml(m.parcelle_label || 'Voir l’îlot sur la carte')}</span>
-           </button>`
+      const hasSafeParcel = Boolean(m.parcelle_id && isValidSafeParcelId(m.parcelle_id));
+      const parcelBtn = hasSafeParcel
+        ? `<button type="button" data-focus-parcel-id="${escapeHtml(m.parcelle_id)}"
+            class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900/10 hover:bg-slate-900/20 text-[10px] font-bold">
+            <i class="fa-solid fa-location-crosshairs"></i>
+            <span>${escapeHtml(m.parcelle_label || 'Voir l’îlot sur la carte')}</span>
+          </button>`
         : '';
       return `
         <div class="flex ${isMe ? 'justify-end' : 'justify-start'}">
@@ -2431,6 +2715,7 @@ function renderMessagesModalContent() {
 }
 
 window.focusParcelFromMessage = function focusParcelFromMessage(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const p = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!p?.geometry) {
     showToast("Cet îlot n'est plus sur la carte active (vérifiez la corbeille).", 'warning');
@@ -2485,6 +2770,7 @@ function renderActivityAuditList() {
   listEl.innerHTML = candidates.map((p) => {
     const cfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.a_verifier;
     const disp = getParcelDisplayInfo(p);
+    const canFocus = !p.deleted && p.geometry && isValidSafeParcelId(p.id);
     return `
       <div class="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center justify-between gap-2">
         <div class="space-y-0.5 min-w-0 flex-1">
@@ -2501,14 +2787,14 @@ function renderActivityAuditList() {
           </p>
           ${p.note ? `<p class="mt-1 rounded bg-sky-50 border border-sky-200 px-2 py-1 text-[11px] text-sky-950"><strong>Note :</strong> ${escapeHtml(p.note)}</p>` : ''}
         </div>
-        ${!p.deleted && p.geometry ? `<button type="button" onclick="focusParcelFromMessage('${escapeHtml(p.id)}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-600 text-slate-800 hover:text-white text-[11px] font-bold transition shrink-0"><i class="fa-solid fa-location-crosshairs mr-1"></i>Localiser</button>` : ''}
+        ${canFocus ? `<button type="button" data-focus-parcel-id="${escapeHtml(p.id)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-600 text-slate-800 hover:text-white text-[11px] font-bold transition shrink-0"><i class="fa-solid fa-location-crosshairs mr-1"></i>Localiser</button>` : ''}
       </div>
     `;
   }).join('');
 }
 
 // =========================================================================
-// 5. SYNTHÈSE MULTI-PROJETS & EXPORTS CSV EXCEL FR (UTF-8 BOM, SÉPARATEUR ;)
+// 5. SYNTHÈSE MULTI-PROJETS & EXPORTS CSV PROTÉGÉS ANTI-FORMULES (A6)
 // =========================================================================
 function downloadBlobFile(content, filename, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -2524,8 +2810,15 @@ function downloadBlobFile(content, filename, mimeType) {
   }, 150);
 }
 
+// Correctif A6 : neutralisation des formules Excel / Calc (=, +, -, @, tabulation, retour chariot)
 function csvCellFr(val) {
-  return `"${String(val ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
+  const raw = String(val ?? '');
+  const startsWithCtrl = /^[\t\r\n]/.test(raw);
+  let str = raw.replace(/\r?\n/g, ' ');
+  if (startsWithCtrl || /^[=+\-@\t\r]/.test(str) || /^\s+[=+\-@]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
 }
 
 function formatDecimalFr(num) {
@@ -2581,14 +2874,13 @@ function buildDetailedCsvFromParcelsList(parcelRows, filenamePrefix = 'casdar_ex
   downloadBlobFile(`\uFEFF${lines.join('\r\n')}`, `${filenamePrefix}_${stamp}.csv`, 'text/csv;charset=utf-8');
 }
 
-// Export CSV détaillé d'un projet précis (vérifie projets_autorises pour Admin, tout pour Master)
 window.exportProjectDetailedCsvBySlug = async function exportProjectDetailedCsvBySlug(targetSlug = null) {
   const isAllNational = targetSlug === '__all__';
   if (isAllNational && !isMaster()) {
     showToast('L’export nominatif national est réservé au compte Master.', 'error');
     return;
   }
-  if (!isAllNational && !canAdminProject(targetSlug)) {
+  if (!isAllNational && (!isValidProjectSlug(targetSlug) || !canAdminProject(targetSlug))) {
     showToast('Vous ne pouvez exporter le CSV nominatif que sur vos projets autorisés.', 'warning');
     return;
   }
@@ -2742,6 +3034,29 @@ function ensureSynthesisModalInjected() {
   document.getElementById('btn-synth-export-national')?.addEventListener('click', () => {
     window.exportProjectDetailedCsvBySlug('__all__');
   });
+
+  // Délégation sécurisée sans onclick (A1) sur les actions du tableau de synthèse
+  document.getElementById('synthesis-table-body')?.addEventListener('click', (ev) => {
+    const openBtn = ev.target?.closest?.('[data-synth-open-slug]');
+    if (openBtn) {
+      ev.preventDefault();
+      const slug = openBtn.getAttribute('data-synth-open-slug') || '';
+      if (isValidProjectSlug(slug)) {
+        closeModal('modal-synthesis');
+        window.selectAndActivateProject(slug, { closeWelcome: true, fitProject: true });
+      }
+      return;
+    }
+
+    const expBtn = ev.target?.closest?.('[data-synth-export-slug]');
+    if (expBtn) {
+      ev.preventDefault();
+      const slug = expBtn.getAttribute('data-synth-export-slug') || '';
+      if (isValidProjectSlug(slug)) {
+        window.exportProjectDetailedCsvBySlug(slug);
+      }
+    }
+  });
 }
 
 window.openSynthesisModal = async function openSynthesisModal() {
@@ -2795,7 +3110,8 @@ window.openSynthesisModal = async function openSynthesisModal() {
   const tbody = document.getElementById('synthesis-table-body');
   if (tbody) {
     tbody.innerHTML = list.map((r) => {
-      const canExportNominative = canAdminProject(r.slug);
+      const safeSlug = isValidProjectSlug(r.slug) ? escapeHtml(r.slug) : '';
+      const canExportNominative = Boolean(safeSlug && canAdminProject(r.slug));
       const isForet = r.theme === 'foret';
       const etObj = PROJECT_ETATS[r.etat] || PROJECT_ETATS.ouvert;
 
@@ -2836,15 +3152,15 @@ window.openSynthesisModal = async function openSynthesisModal() {
           </td>
           <td class="py-2.5 px-3 text-right">
             <div class="inline-flex items-center gap-1.5">
-              <button type="button" onclick="closeModal('modal-synthesis'); window.selectAndActivateProject('${escapeHtml(r.slug)}', { closeWelcome: true, fitProject: true })"
+              ${safeSlug ? `<button type="button" data-synth-open-slug="${safeSlug}"
                 class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-bold text-[11px]">
                 Carte
-              </button>
+              </button>` : ''}
               ${canExportNominative
-                ? `<button type="button" onclick="window.exportProjectDetailedCsvBySlug('${escapeHtml(r.slug)}')"
-                     class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1">
-                     <i class="fa-solid fa-file-csv"></i><span>CSV nominatif</span>
-                   </button>`
+                ? `<button type="button" data-synth-export-slug="${safeSlug}"
+                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1">
+                    <i class="fa-solid fa-file-csv"></i><span>CSV nominatif</span>
+                  </button>`
                 : '<span class="px-2 py-1 rounded bg-slate-100 text-slate-400 text-[10px] font-semibold" title="Totaux visibles en lecture seule (hors de vos projets autorisés)">Lecture seule</span>'}
             </div>
           </td>
@@ -2854,7 +3170,7 @@ window.openSynthesisModal = async function openSynthesisModal() {
   }
 };
 
-// --- Exports CSV / GeoJSON & Import JSON du projet actif (barre bas du panneau gauche) ---
+// --- Exports CSV / GeoJSON & Import JSON sécurisé du projet actif (A1, A11) ---
 function exportActiveViewCsv() {
   if (!isAdmin()) {
     showToast('Export réservé aux administrateurs autorisés sur ce projet.', 'warning');
@@ -2902,6 +3218,7 @@ function exportActiveViewGeojson() {
           culture: p.culture,
           checklist: p.checklist,
           note: p.note,
+          ...(p.notam_expires_at ? { notam_expires_at: p.notam_expires_at } : {}),
           ...(p.user_id ? { user_id: p.user_id } : {}),
           ...(disp.isAdhesion && p.applicant ? { applicant: p.applicant } : {})
         },
@@ -2922,6 +3239,11 @@ async function handleImportJsonFile(file) {
   const slug = getActiveProjectSlug();
   if (!file || !isAdmin() || !slug) return;
 
+  if (file.size > MAX_IMPORT_JSON_BYTES) {
+    showToast('Fichier JSON / GeoJSON trop volumineux (limite fixée à 25 Mo).', 'error', 5000);
+    return;
+  }
+
   try {
     const parsed = JSON.parse(await file.text());
     const items = parsed.type === 'FeatureCollection' && Array.isArray(parsed.features)
@@ -2933,10 +3255,13 @@ async function handleImportJsonFile(file) {
       showToast('Le fichier sélectionné ne contient aucun îlot.', 'warning');
       return;
     }
+    if (items.length > 15000) {
+      throw new Error('Le fichier dépasse la limite de 15 000 entités par import.');
+    }
 
     const confirmed = await confirmDialog({
       title: `Importer ${items.length} élément(s) dans « ${activeProject?.nom || slug} » ?`,
-      message: 'Les libellés seront normalisés et les identifiants déjà présents en base ne seront pas écrasés.',
+      message: 'Les identifiants seront vérifiés, les libellés normalisés et les îlots déjà présents en base ne seront pas écrasés.',
       confirmText: 'Lancer l’import',
       danger: false
     });
@@ -2955,7 +3280,11 @@ async function handleImportJsonFile(file) {
       const geom = simplifyParcelGeometry(item.geometry || props.geometry || item);
       if (!geom) continue;
 
-      const id = String(item.id || props.id || generateParcelId(`imp_${slug}`));
+      // Correctif A1 : assainissement systématique de l'identifiant importé
+      const rawIdCandidate = String(item.id || props.id || '').trim();
+      const id = rawIdCandidate
+        ? sanitizeSafeParcelId(rawIdCandidate, `imp_${slug}`)
+        : generateParcelId(`imp_${slug}`);
       if (parcelsById.has(id)) continue;
 
       const rawStatus = props.status || (props.applicant ? 'demande_adhesion' : 'a_verifier');
@@ -2967,6 +3296,7 @@ async function handleImportJsonFile(file) {
       const rawCult = String(props.culture || props.code_cultu || props.CODE_CULTU || props.tfv || '').trim();
       const rawGrp = String(props.code_group || props.CODE_GROUP || '').trim();
       const culture = normalizeCultureFormatB(rawCult, rawGrp);
+      const notamExp = status === 'interdiction' ? String(props.notam_expires_at || '').trim() : '';
 
       if (family === 'adhesion' && props.applicant) {
         const ok = await syncParcelToCloud({
@@ -2988,6 +3318,26 @@ async function handleImportJsonFile(file) {
         }, props.applicant);
         if (ok) adhImported += 1;
       } else {
+        const dataObj = {
+          projet_slug: slug,
+          geometry: geom,
+          name: String(props.name || '.').trim() || '.',
+          dateStr: formatToDateStr(props.dateStr),
+          status,
+          family: 'prospection',
+          commune: String(props.commune || props.nom_com || '').trim(),
+          cadastreRef: String(props.cadastreRef || '').trim(),
+          surfaceHa,
+          culture,
+          note: String(props.note || '').trim(),
+          checklist: {
+            acces: Boolean(props.checklist?.acces),
+            obstacle: Boolean(props.checklist?.obstacle),
+            aero: Boolean(props.checklist?.aero)
+          }
+        };
+        if (notamExp) dataObj.notam_expires_at = notamExp;
+
         prospectionBatch.push({
           id,
           projet_slug: slug,
@@ -2996,24 +3346,7 @@ async function handleImportJsonFile(file) {
           family: 'prospection',
           deleted: Boolean(props.deleted || false),
           updated_at: new Date().toISOString(),
-          data: {
-            projet_slug: slug,
-            geometry: geom,
-            name: String(props.name || '.').trim() || '.',
-            dateStr: formatToDateStr(props.dateStr),
-            status,
-            family: 'prospection',
-            commune: String(props.commune || props.nom_com || '').trim(),
-            cadastreRef: String(props.cadastreRef || '').trim(),
-            surfaceHa,
-            culture,
-            note: String(props.note || '').trim(),
-            checklist: {
-              acces: Boolean(props.checklist?.acces),
-              obstacle: Boolean(props.checklist?.obstacle),
-              aero: Boolean(props.checklist?.aero)
-            }
-          }
+          data: dataObj
         });
         importedProspIds.push(id);
         totalHa += surfaceHa;
@@ -3058,12 +3391,10 @@ async function handleImportJsonFile(file) {
 function initModule05CloudAndSynthesis() {
   ensureMessagesAndAuditModalsInjected();
 
-  // Boutons Barre Haute : Actualiser, Synthèse, Messagerie
   document.getElementById('btn-refresh-data')?.addEventListener('click', () => fetchParcelsFromCloud(true));
   document.getElementById('btn-open-synthesis')?.addEventListener('click', () => window.openSynthesisModal());
   document.getElementById('btn-open-messages')?.addEventListener('click', () => openMessagesModal());
 
-  // Envoi rapide d'un message depuis la Fiche Îlot
   document.getElementById('btn-ilot-quick-msg-send')?.addEventListener('click', async () => {
     const input = document.getElementById('ilot-quick-msg-input');
     const ilotId = (document.getElementById('ilot-id')?.value || '').trim();
@@ -3123,7 +3454,10 @@ function initModule05CloudAndSynthesis() {
   });
 
   document.getElementById('btn-rpg-imp-add-all')?.addEventListener('click', () => {
-    rpgImpLastSearchResults.forEach((c) => rpgImpSelectedCommunes.set(c.code, { code: c.code, nom: c.nom }));
+    rpgImpLastSearchResults.forEach((c) => {
+      const cp = extractPrimaryPostalCode(c, c.code);
+      rpgImpSelectedCommunes.set(c.code, { code: c.code, nom: c.nom, cp });
+    });
     renderRpgImpSelectedCommunes();
   });
 
@@ -3150,10 +3484,8 @@ function initModule05CloudAndSynthesis() {
   document.getElementById('btn-undo-last-import')?.addEventListener('click', undoLastRpgImport);
   document.getElementById('btn-rpg-normalize-db')?.addEventListener('click', normalizeExistingDatabaseCultures);
 
-  // Assistant Nouveau Feu Copernicus (Thème Forêt)
   document.getElementById('btn-open-fire-assistant')?.addEventListener('click', () => window.openFireAssistantModal());
 
-  // Exports CSV / GeoJSON & Import JSON du projet actif
   document.getElementById('btn-export-csv')?.addEventListener('click', exportActiveViewCsv);
   document.getElementById('btn-export-json')?.addEventListener('click', exportActiveViewGeojson);
 
@@ -3186,13 +3518,16 @@ function bindMessagesRealtimeChannel() {
     .subscribe();
 }
 
-// Séquence d'initialisation unique et déterministe des 5 modules (zéro surcharge setTimeout)
+// Séquence d'initialisation unique et déterministe des 6 modules
 window.addEventListener('DOMContentLoaded', async () => {
   initModule01Bindings();
   initModule02MapAndLayers();
   initModule03AuthAndRoles();
   initModule04ToolsAndDeclarations();
   initModule05CloudAndSynthesis();
+  if (typeof initModule06NotamDrone === 'function') {
+    initModule06NotamDrone();
+  }
 
   await bootCasdarSessionAndRouting();
 
