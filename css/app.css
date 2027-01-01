@@ -1,7 +1,7 @@
 /* =========================================================================
    CASDAR PROJECT — FEUILLE DE STYLE PRINCIPALE (css/app.css)
    Multi-projets : Agriculture (Émeraude/Bleu) & Forêt post-incendie (Ambre/Terre cuite)
-   PWA Mobile Terrain · Sous-sections Couches · Recherche NOTAM (Cyan) & Gomme tactile
+   PWA Mobile Terrain · Sous-sections Couches · Recherche NOTAM (Rose Magenta) & Gomme tactile
    ========================================================================= */
 
 :root {
@@ -14,8 +14,10 @@
   --status-adhesion_validee: #4ade80;
   --status-operationnel: #1e40af;
 
-  /* Couleur dédiée aux cercles « Recherche NOTAM » */
-  --notam-search-cyan: #06b6d4;
+  /* Couleurs dédiées aux couches « Recherche NOTAM » (Rose Magenta) & « NOTAM » */
+  --notam-search-magenta: #db2777;
+  --notam-result-violet: #7c3aed;
+  --notam-drone-orange: #f59e0b;
   --notam-pin-fresh: #10b981;
   --notam-pin-stale: #ef4444;
 
@@ -147,6 +149,39 @@ input[type="range"].gis-slider::-moz-range-thumb {
   height: 14px;
   border-radius: 50%;
   background: #0f172a;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+}
+
+/* Curseur compact rouge dans les encarts individuels des parcelles « Zone rouge » */
+input[type="range"].gis-slider-red {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #fecaca;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].gis-slider-red::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #dc2626;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  cursor: pointer;
+}
+
+input[type="range"].gis-slider-red::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #dc2626;
   border: 2px solid #ffffff;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
   cursor: pointer;
@@ -303,7 +338,7 @@ path.casdar-parcel-hovered {
   box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.32), 0 2px 6px rgba(15, 23, 42, 0.45);
 }
 
-/* Points GPS persistants « Recherche NOTAM » (Vert < délai, Rouge >= délai) */
+/* Points GPS persistants « Recherche NOTAM » (Vert < délai, Rouge >= délai, étiquette Rose Magenta) */
 .notam-search-marker-wrap {
   background: transparent !important;
   border: none !important;
@@ -329,7 +364,7 @@ path.casdar-parcel-hovered {
   margin-top: 3px;
   background: rgba(15, 23, 42, 0.90);
   color: #f8fafc;
-  border: 1px solid rgba(6, 182, 212, 0.55);
+  border: 1px solid rgba(219, 39, 119, 0.72);
   border-radius: 6px;
   padding: 2px 6px;
   font-size: 10px;
@@ -354,7 +389,7 @@ path.casdar-parcel-hovered {
   display: block;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;
-  color: #67e8f9;
+  color: #f9a8d4;
 }
 
 .notam-search-label.is-stale .ns-line2 {
