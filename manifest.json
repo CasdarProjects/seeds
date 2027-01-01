@@ -1,0 +1,26 @@
+{
+  "name": "CASDAR Project — Portail Cartographique",
+  "short_name": "CASDAR",
+  "description": "Portail cartographique associatif multi-projets — Couverts végétaux agricoles & restauration forestière post-incendie.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='42' fill='%230f172a'/%3E%3Crect x='16' y='16' width='160' height='160' rx='32' fill='url(%23g)'/%3E%3Cpath d='M96 144V88m0 0c0-26 20-44 46-44 0 26-18 44-46 44zm0 12c0-22-17-37-39-37 0 22 15 37 39 37z' stroke='%23ffffff' stroke-width='12' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%230284c7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='512' height='512' rx='112' fill='%230f172a'/%3E%3Crect x='44' y='44' width='424' height='424' rx='86' fill='url(%23g)'/%3E%3Cpath d='M256 384V234m0 0c0-70 54-118 122-118 0 70-48 118-122 118zm0 32c0-58-45-98-104-98 0 58 40 98 104 98z' stroke='%23ffffff' stroke-width='32' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
