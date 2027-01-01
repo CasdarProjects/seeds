@@ -2,33 +2,35 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CASDAR" />
+
   <title>CASDAR Project — Portail cartographique multi-projets</title>
   <meta name="description" content="Portail cartographique associatif CASDAR Project — Couverts végétaux agricoles, restauration post-incendie forestière, RPG, BD Forêt, Cadastre et Adhésions." />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23059669'/%3E%3Cpath d='M32 50V30m0 0c0-10 8-17 18-17 0 10-7 17-18 17zm0 4c0-8-6-14-15-14 0 8 6 14 15 14z' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%23059669'/%3E%3Cpath d='M96 146V88m0 0c0-26 20-44 46-44 0 26-18 44-46 44zm0 12c0-22-17-37-39-37 0 22 15 37 39 37z' stroke='%23ffffff' stroke-width='12' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] }
-        }
-      }
-    };
-  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.1"></script>
 
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous" />
   <link rel="stylesheet" href="./css/app.css" />
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdn.jsdelivr.net/npm/shpjs@4.0.4/dist/shp.min.js" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.0" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/shpjs@4.0.4/dist/shp.min.js" crossorigin="anonymous" defer></script>
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 </head>
 
@@ -39,15 +41,13 @@
   <!-- ===================================================================== -->
   <header id="topbar" class="h-14 bg-slate-900 border-b border-slate-800 text-white px-3 lg:px-4 flex items-center justify-between gap-2 shrink-0 z-[1200]">
     <div class="flex items-center gap-2.5 min-w-0">
-      <button id="btn-toggle-sidebar" type="button" title="Afficher / masquer le menu latéral"
-        class="lg:hidden h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-600 text-white text-xs font-extrabold tracking-wide flex items-center justify-center gap-1.5 shadow-sm shrink-0 transition">
+      <button id="btn-toggle-sidebar" type="button" title="Afficher / masquer le menu latéral" class="lg:hidden h-9 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 border border-slate-600 text-white text-xs font-extrabold tracking-wide flex items-center justify-center gap-1.5 shadow-sm shrink-0 transition">
         <i class="fa-solid fa-bars text-emerald-400 text-sm"></i>
         <span>MENU</span>
       </button>
 
       <div class="flex items-center gap-2.5 min-w-0">
-        <button id="btn-open-welcome-portal" type="button" title="Changer de projet ou afficher l'accueil général CASDAR Project"
-          class="flex items-center gap-2.5 min-w-0 text-left group">
+        <button id="btn-open-welcome-portal" type="button" title="Changer de projet ou afficher l'accueil général CASDAR Project" class="flex items-center gap-2.5 min-w-0 text-left group">
           <div id="topbar-logo-box" class="theme-logo-badge w-9 h-9 rounded-xl flex items-center justify-center shadow-sm shrink-0 group-hover:scale-105 transition">
             <i id="topbar-theme-icon" class="fa-solid fa-seedling text-white text-sm"></i>
           </div>
@@ -58,9 +58,7 @@
                 <span id="topbar-project-name">Sélectionner un projet</span>
                 <i class="fa-solid fa-chevron-down text-[9px] opacity-80"></i>
               </span>
-              <span id="topbar-project-etat-pill" data-etat="ouvert" class="hidden xl:inline-flex project-etat-pill items-center px-1.5 py-0.5 rounded text-[10px] font-bold">
-                Ouvert
-              </span>
+              <span id="topbar-project-etat-pill" data-etat="ouvert" class="hidden xl:inline-flex project-etat-pill items-center px-1.5 py-0.5 rounded text-[10px] font-bold">Ouvert</span>
             </div>
             <p id="topbar-project-subtitle" class="text-[11px] text-slate-400 truncate hidden sm:block">Portail cartographique multi-projets</p>
           </div>
@@ -70,8 +68,7 @@
 
     <!-- Raccourcis de zooms rapides dynamiques selon le projet actif -->
     <nav id="topbar-quick-zooms" aria-label="Zooms rapides" class="hidden md:flex items-center gap-1 bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 max-w-[44vw] overflow-x-auto">
-      <button id="btn-zoom-my-parcels-desktop" type="button" title="Voir l'ensemble de mes parcelles"
-        class="hidden px-2.5 py-1 rounded-lg text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white transition items-center gap-1.5 shrink-0">
+      <button id="btn-zoom-my-parcels-desktop" type="button" title="Voir l'ensemble de mes parcelles" class="hidden px-2.5 py-1 rounded-lg text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white transition items-center gap-1.5 shrink-0">
         <i class="fa-solid fa-location-crosshairs text-[11px]"></i>
         <span>Mes parcelles</span>
       </button>
@@ -85,54 +82,42 @@
           <span id="supabase-status-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
           <span id="supabase-status-text" class="hidden 2xl:inline">Initialisation…</span>
         </div>
-        <button id="btn-supabase-config" type="button" title="Configurer l'URL / clé publique Supabase de secours"
-          class="hidden px-2 py-1.5 border-l border-slate-700 text-slate-400 hover:text-amber-300 hover:bg-slate-700/80 transition">
-          <i class="fa-solid fa-key text-xs"></i>
-        </button>
       </div>
 
       <!-- Bouton Synthèse (Admin & Master) -->
-      <button id="btn-open-synthesis" type="button" title="Synthèse des surfaces par projet et export CSV"
-        class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 border border-slate-700 hover:border-emerald-500 text-slate-200 hover:text-white text-xs font-bold items-center gap-1.5 transition">
+      <button id="btn-open-synthesis" type="button" title="Synthèse des surfaces par projet et export CSV" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 border border-slate-700 hover:border-emerald-500 text-slate-200 hover:text-white text-xs font-bold items-center gap-1.5 transition">
         <i class="fa-solid fa-chart-pie text-emerald-400 text-xs"></i>
         <span class="hidden xl:inline">Synthèse</span>
       </button>
 
       <!-- Bouton Paramètres Projet / Équipe (Admin & Master) -->
-      <button id="btn-open-project-admin" type="button" title="Configurer le projet, créer un secteur ou gérer les droits"
-        class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 border border-slate-700 hover:border-amber-400 text-slate-200 hover:text-slate-950 text-xs font-bold items-center gap-1.5 transition">
+      <button id="btn-open-project-admin" type="button" title="Configurer le projet, créer un secteur ou gérer les droits" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-amber-500 border border-slate-700 hover:border-amber-400 text-slate-200 hover:text-slate-950 text-xs font-bold items-center gap-1.5 transition">
         <i class="fa-solid fa-sliders text-amber-400 text-xs"></i>
         <span class="hidden xl:inline">Projets</span>
       </button>
 
-      <button id="btn-refresh-data" type="button" title="Actualiser les données du projet"
-        class="w-8 h-8 sm:w-auto sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+      <button id="btn-refresh-data" type="button" title="Actualiser les données du projet" class="w-8 h-8 sm:w-auto sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 transition">
         <i id="icon-refresh-data" class="fa-solid fa-arrows-rotate text-xs"></i>
         <span class="hidden 2xl:inline">Actualiser</span>
       </button>
 
       <!-- Boîte session utilisateur connecté -->
       <div id="user-session-box" class="hidden items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg pl-2.5 pr-1 py-1">
-        <span id="user-role-pill" class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-          Adhérent
-        </span>
+        <span id="user-role-pill" class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Adhérent</span>
         <span id="user-display-name" class="text-xs font-semibold text-slate-100 max-w-[110px] truncate">Utilisateur</span>
 
-        <button id="btn-open-messages" type="button" title="Messagerie interne &amp; notes parcellaires"
-          class="relative ml-0.5 px-2 py-1 rounded-md bg-slate-700 hover:bg-emerald-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
+        <button id="btn-open-messages" type="button" title="Messagerie interne &amp; notes parcellaires" class="relative ml-0.5 px-2 py-1 rounded-md bg-slate-700 hover:bg-emerald-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
           <i class="fa-solid fa-comments text-[11px]"></i>
           <span class="hidden sm:inline">Messages</span>
           <span id="messages-unread-badge" class="hidden -top-1.5 -right-1.5 absolute min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center shadow">0</span>
         </button>
 
-        <button id="btn-my-profile" type="button" title="Modifier mes coordonnées ou mon mot de passe"
-          class="px-2 py-1 rounded-md bg-slate-700 hover:bg-sky-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
+        <button id="btn-my-profile" type="button" title="Modifier mes coordonnées ou mon mot de passe" class="px-2 py-1 rounded-md bg-slate-700 hover:bg-sky-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
           <i class="fa-solid fa-user-gear text-[11px]"></i>
           <span class="hidden sm:inline">Profil</span>
         </button>
 
-        <button id="btn-logout" type="button" title="Se déconnecter"
-          class="px-2 py-1 rounded-md bg-slate-700 hover:bg-red-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
+        <button id="btn-logout" type="button" title="Se déconnecter" class="px-2 py-1 rounded-md bg-slate-700 hover:bg-red-600 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition">
           <i class="fa-solid fa-right-from-bracket text-[11px]"></i>
           <span class="hidden sm:inline">Déconnexion</span>
         </button>
@@ -140,20 +125,17 @@
 
       <!-- Boutons Connexion (Visiteur) -->
       <div id="auth-buttons-box" class="flex items-center gap-1.5">
-        <button id="btn-login-adherent" type="button"
-          class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
+        <button id="btn-login-adherent" type="button" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
           <i class="fa-solid fa-tractor text-[11px]"></i>
           <span>Adhérent</span>
         </button>
-        <button id="btn-login-equipe" type="button"
-          class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
+        <button id="btn-login-equipe" type="button" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
           <i class="fa-solid fa-user-shield text-[11px]"></i>
           <span>Équipe</span>
         </button>
       </div>
 
-      <button id="btn-presentation-mode" type="button" title="Mode Présentation plein écran"
-        class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 border border-slate-700 hover:border-sky-500 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition">
+      <button id="btn-presentation-mode" type="button" title="Mode Présentation plein écran" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 border border-slate-700 hover:border-sky-500 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition">
         <i class="fa-solid fa-display text-xs"></i>
         <span class="hidden lg:inline">Présentation</span>
       </button>
@@ -167,18 +149,15 @@
     <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-[1090] hidden lg:hidden"></div>
 
     <!-- PANNEAU LATÉRAL -->
-    <aside id="sidebar"
-      class="w-[365px] sm:w-[400px] max-w-[92vw] h-full bg-slate-50 border-r border-slate-200 flex flex-col shrink-0 z-[1100] fixed lg:static inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out select-text">
+    <aside id="sidebar" class="w-[365px] sm:w-[400px] max-w-[92vw] h-full bg-slate-50 border-r border-slate-200 flex flex-col shrink-0 z-[1100] fixed lg:static inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out select-text">
 
       <!-- Barre mobile : changement de projet + zooms rapides dynamiques -->
       <div class="md:hidden bg-slate-900 px-3 py-2 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto shrink-0">
-        <button id="btn-mobile-switch-project" type="button"
-          class="px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-sky-600 text-white shrink-0 flex items-center gap-1">
+        <button id="btn-mobile-switch-project" type="button" class="px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-sky-600 text-white shrink-0 flex items-center gap-1">
           <i class="fa-solid fa-compass text-[10px]"></i>
           <span>Projets</span>
         </button>
-        <button id="btn-zoom-my-parcels-mobile" type="button"
-          class="hidden px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-emerald-600 text-white shrink-0 items-center gap-1">
+        <button id="btn-zoom-my-parcels-mobile" type="button" class="hidden px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-emerald-600 text-white shrink-0 items-center gap-1">
           <i class="fa-solid fa-location-crosshairs text-[10px]"></i>
           <span>Mes parcelles</span>
         </button>
@@ -189,7 +168,6 @@
 
         <!-- BANDEAU RÔLE & ÉTAT DU PROJET -->
         <section id="role-status-banner" class="p-3 bg-white space-y-2">
-          <!-- Alerte si projet Clôturé ou Brouillon -->
           <div id="banner-project-state-alert" class="hidden rounded-xl border p-2 text-[11px] font-semibold flex items-center justify-between gap-2"></div>
 
           <div id="banner-state-visitor" class="rounded-xl bg-slate-100 border border-slate-200 p-2.5 flex items-start gap-2.5">
@@ -231,17 +209,13 @@
                 <span id="banner-admin-title" class="text-xs font-bold text-amber-950">Connecté Admin</span>
                 <span id="banner-admin-email" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 truncate max-w-[145px]">admin</span>
               </div>
-              <p id="banner-admin-desc" class="text-[11px] text-amber-900 mt-0.5 leading-snug">
-                Secteur complet chargé : prospection, imports automatiques, édition du périmètre, découpe d'îlots et synthèse.
-              </p>
-              <!-- Boutons rapides mobile pour Synthèse & Projets -->
+              <p id="banner-admin-desc" class="text-[11px] text-amber-900 mt-0.5 leading-snug">Secteur complet chargé : prospection, imports automatiques, édition du périmètre, découpe d'îlots et synthèse.</p>
+              <!-- Boutons rapides mobile pour Synthèse & Projets (sans onclick inline) -->
               <div class="flex xl:hidden items-center gap-1.5 mt-2 pt-1.5 border-t border-amber-200/80">
-                <button type="button" onclick="window.openSynthesisModal && window.openSynthesisModal()"
-                  class="flex-1 py-1 px-2 rounded-lg bg-white border border-amber-300 text-amber-950 text-[11px] font-bold flex items-center justify-center gap-1">
+                <button id="btn-mobile-open-synthesis" type="button" class="flex-1 py-1 px-2 rounded-lg bg-white border border-amber-300 text-amber-950 text-[11px] font-bold flex items-center justify-center gap-1">
                   <i class="fa-solid fa-chart-pie text-emerald-600"></i><span>Synthèse</span>
                 </button>
-                <button type="button" onclick="window.openProjectAdminModal && window.openProjectAdminModal()"
-                  class="flex-1 py-1 px-2 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold flex items-center justify-center gap-1">
+                <button id="btn-mobile-open-project-admin" type="button" class="flex-1 py-1 px-2 rounded-lg bg-amber-500 text-slate-950 text-[11px] font-bold flex items-center justify-center gap-1">
                   <i class="fa-solid fa-sliders"></i><span>Projets</span>
                 </button>
               </div>
@@ -253,8 +227,7 @@
         <section id="adherent-toolbar" class="hidden p-3 theme-panel-soft space-y-2.5">
           <input id="adh-select-toggle" type="checkbox" class="hidden" />
 
-          <button id="btn-adh-big-declare" type="button"
-            class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow-md flex items-center justify-center gap-2.5 transition">
+          <button id="btn-adh-big-declare" type="button" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold shadow-md flex items-center justify-center gap-2.5 transition">
             <i class="fa-solid fa-plus-circle text-base"></i>
             <span>Déclaration Parcelles</span>
           </button>
@@ -266,19 +239,16 @@
 
           <div id="adh-declaration-panel" class="hidden space-y-2.5 pt-1">
             <div class="grid grid-cols-2 gap-1 bg-white p-1 rounded-xl border border-emerald-200 text-[11px] font-bold">
-              <button id="btn-adh-mode-rpg" type="button" data-adh-pick-mode="rpg"
-                class="py-1.5 px-2 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-center gap-1.5 transition">
+              <button id="btn-adh-mode-rpg" type="button" data-adh-pick-mode="rpg" class="py-1.5 px-2 rounded-lg bg-emerald-600 text-white shadow-2xs flex items-center justify-center gap-1.5 transition">
                 <i id="icon-adh-mode-primary" class="fa-solid fa-wheat-awn text-[10px]"></i>
                 <span id="lbl-adh-mode-primary">Îlot PAC / RPG</span>
               </button>
-              <button id="btn-adh-mode-cadastre" type="button" data-adh-pick-mode="cadastre"
-                class="py-1.5 px-2 rounded-lg text-slate-600 hover:bg-slate-100 flex items-center justify-center gap-1.5 transition">
+              <button id="btn-adh-mode-cadastre" type="button" data-adh-pick-mode="cadastre" class="py-1.5 px-2 rounded-lg text-slate-600 hover:bg-slate-100 flex items-center justify-center gap-1.5 transition">
                 <i class="fa-solid fa-border-all text-[10px]"></i>
                 <span id="lbl-adh-mode-cadastre">Cadastre (hors PAC)</span>
               </button>
             </div>
 
-            <!-- Options intelligentes affichées directement en Thème Forêt post-incendie -->
             <div id="adh-foret-options-box" class="hidden rounded-xl bg-orange-50 border border-orange-200 p-2.5 space-y-1.5 text-[11px] text-orange-950">
               <label class="flex items-start gap-2 cursor-pointer font-semibold leading-tight">
                 <input id="adh-foret-clip-fire" type="checkbox" checked class="mt-0.5 rounded text-orange-600 focus:ring-orange-500" />
@@ -302,19 +272,15 @@
                 </div>
               </div>
               <div id="adh-selected-chips" class="hidden mt-2 pt-2 border-t border-slate-100 flex flex-wrap gap-1 max-h-24 overflow-y-auto"></div>
-              <p id="adh-selection-hint" class="text-[11px] text-slate-500 mt-1.5 leading-tight">
-                Cliquez en 1 clic sur votre parcelle sur la carte (sélection multiple possible).
-              </p>
+              <p id="adh-selection-hint" class="text-[11px] text-slate-500 mt-1.5 leading-tight">Cliquez en 1 clic sur votre parcelle sur la carte (sélection multiple possible).</p>
             </div>
 
             <div class="flex items-center gap-2">
-              <button id="btn-adh-clear-selection" type="button" disabled
-                class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-45 disabled:pointer-events-none text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
+              <button id="btn-adh-clear-selection" type="button" disabled class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-45 disabled:pointer-events-none text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition">
                 <i class="fa-solid fa-broom text-xs"></i>
                 <span>Vider</span>
               </button>
-              <button id="btn-adh-open-form" type="button" disabled
-                class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition">
+              <button id="btn-adh-open-form" type="button" disabled class="flex-1 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:pointer-events-none text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition">
                 <i class="fa-solid fa-paper-plane text-xs"></i>
                 <span>Valider ma demande</span>
               </button>
@@ -330,11 +296,8 @@
               <span>Outils Équipe</span>
             </h2>
             <div class="flex items-center gap-1.5">
-              <span id="admin-active-tool-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                Navigation
-              </span>
-              <button id="btn-toggle-admin-tools" type="button" title="Réduire / développer les outils Équipe"
-                class="w-6 h-6 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 flex items-center justify-center transition">
+              <span id="admin-active-tool-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Navigation</span>
+              <button id="btn-toggle-admin-tools" type="button" title="Réduire / développer les outils Équipe" class="w-6 h-6 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 flex items-center justify-center transition">
                 <i id="icon-toggle-admin-tools" class="fa-solid fa-chevron-up text-[10px] transition-transform"></i>
               </button>
             </div>
@@ -342,60 +305,62 @@
 
           <div id="admin-toolbar-body" class="space-y-2.5">
             <div class="grid grid-cols-2 gap-1.5">
-              <button id="btn-tool-cadastre" type="button" data-admin-tool="cadastre"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-cadastre" type="button" data-admin-tool="cadastre" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-vector-square text-sky-600"></i>
                 <span>Cadastre+</span>
               </button>
 
-              <button id="btn-tool-rpg-plus" type="button" data-admin-tool="rpg_plus"
-                title="Sélection 1 clic (Îlot PAC / RPG en Agriculture, Peuplement BD Forêt × Zone brûlée en Forêt)"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-rpg-plus" type="button" data-admin-tool="rpg_plus" title="Sélection 1 clic (Îlot PAC / RPG en Agriculture, Peuplement BD Forêt × Zone brûlée en Forêt)" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i id="icon-tool-rpg-plus" class="fa-solid fa-wheat-awn text-emerald-600"></i>
                 <span id="lbl-tool-rpg-plus">RPG+</span>
               </button>
 
-              <button id="btn-tool-draw" type="button" data-admin-tool="draw"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-draw" type="button" data-admin-tool="draw" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-draw-polygon text-blue-600"></i>
                 <span>Tracer îlot</span>
               </button>
 
-              <button id="btn-tool-merge" type="button" data-admin-tool="merge"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-merge" type="button" data-admin-tool="merge" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-object-group text-indigo-600"></i>
                 <span>Regrouper</span>
               </button>
 
-              <button id="btn-tool-inspect-rpg" type="button" data-admin-tool="inspect_rpg"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-inspect-rpg" type="button" data-admin-tool="inspect_rpg" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-magnifying-glass-chart text-teal-600"></i>
                 <span id="lbl-tool-inspect">Inspecter RPG</span>
               </button>
 
-              <button id="btn-tool-couloir" type="button" data-admin-tool="couloir_edit"
-                class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
+              <button id="btn-tool-couloir" type="button" data-admin-tool="couloir_edit" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-route text-amber-600"></i>
                 <span id="lbl-tool-couloir">Zone Couloir</span>
               </button>
 
-              <!-- Bouton Import par commune (RPG en Agriculture / Massif & BD Forêt en Forêt) -->
-              <button id="btn-open-rpg-importer" type="button"
-                class="col-span-2 px-2.5 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-600 text-sky-900 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+              <!-- Bouton Import par commune -->
+              <button id="btn-open-rpg-importer" type="button" class="col-span-2 px-2.5 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-600 text-sky-900 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
                 <i id="icon-open-commune-importer" class="fa-solid fa-cloud-arrow-down"></i>
                 <span id="lbl-open-commune-importer">Importer RPG par commune</span>
               </button>
 
-              <!-- Assistant pas-à-pas Nouveau Feu Copernicus (affiché sur Thème Forêt) -->
+              <!-- Assistant pas-à-pas Nouveau Feu Copernicus (Thème Forêt) -->
               <div id="admin-fire-assistant-row" class="hidden col-span-2 flex items-center gap-1.5">
-                <button id="btn-open-fire-assistant" type="button"
-                  class="flex-1 px-2.5 py-2 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-600 text-orange-950 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+                <button id="btn-open-fire-assistant" type="button" class="flex-1 px-2.5 py-2 rounded-lg border border-orange-300 bg-orange-50 hover:bg-orange-600 text-orange-950 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
                   <i class="fa-solid fa-fire-flame-curved"></i>
                   <span>Charger / Mettre à jour un Feu (Copernicus)</span>
                 </button>
-                <button id="btn-info-fire-assistant" type="button" data-help-topic="copernicus_fire" title="Comment récupérer gratuitement les données d'un feu sans logiciel tiers"
-                  class="info-help-btn w-7 h-7 text-xs">i</button>
+                <button id="btn-info-fire-assistant" type="button" data-help-topic="copernicus_fire" title="Comment récupérer gratuitement les données d'un feu sans logiciel tiers" class="info-help-btn w-7 h-7 text-xs">i</button>
               </div>
+
+              <!-- Point GPS de Recherche NOTAM Drone -->
+              <button id="btn-tool-notam-gps" type="button" title="Créer un point GPS de recherche NOTAM (5 / 10 / 20 km) enregistré sur ce projet" class="col-span-2 px-2.5 py-2 rounded-lg border border-cyan-300 bg-cyan-50 hover:bg-cyan-600 text-cyan-950 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-tower-broadcast"></i>
+                <span>Recherche NOTAM Drone (clic GPS)</span>
+              </button>
+
+              <!-- Journal d'activité & Maintenance -->
+              <button id="btn-open-audit-log" type="button" class="col-span-2 px-2.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-500 text-amber-950 hover:text-slate-950 text-xs font-bold flex items-center justify-center gap-2 transition">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <span>Journal d’activité &amp; Maintenance</span>
+              </button>
             </div>
 
             <!-- Barre d'annulation rapide du dernier import -->
@@ -403,8 +368,7 @@
               <span class="text-amber-950 font-semibold truncate">
                 Dernier lot : <strong id="undo-last-import-count">0</strong> îlot(s)
               </span>
-              <button id="btn-undo-last-import" type="button"
-                class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-red-600 text-white font-bold shrink-0 transition">
+              <button id="btn-undo-last-import" type="button" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-red-600 text-white font-bold shrink-0 transition">
                 <i class="fa-solid fa-rotate-left mr-1"></i>Annuler import
               </button>
             </div>
@@ -427,18 +391,11 @@
                 <strong id="cadastre-admin-live-ha" class="text-sky-300 font-extrabold">0,00 ha (0 parc.)</strong>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="btn-cadastre-create-ilot" type="button"
-                  class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
+                <button id="btn-cadastre-create-ilot" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
                   <i class="fa-solid fa-plus mr-1"></i>Prospection
                 </button>
-                <button id="btn-cadastre-adh-ilot" type="button" title="Déclarer ces parcelles pour un adhérent"
-                  class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
-                  Adhésion
-                </button>
-                <button id="btn-cadastre-clear" type="button"
-                  class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
-                  Vider
-                </button>
+                <button id="btn-cadastre-adh-ilot" type="button" title="Déclarer ces parcelles pour un adhérent" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Adhésion</button>
+                <button id="btn-cadastre-clear" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">Vider</button>
               </div>
             </div>
 
@@ -449,76 +406,61 @@
                 <strong id="rpg-admin-live-ha" class="text-emerald-300 font-extrabold">0,00 ha (0 îlot)</strong>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="btn-rpg-create-ilot" type="button"
-                  class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
+                <button id="btn-rpg-create-ilot" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
                   <i class="fa-solid fa-plus mr-1"></i>Prospection
                 </button>
-                <button id="btn-rpg-adh-ilot" type="button" title="Déclarer cet îlot pour un adhérent"
-                  class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
-                  Adhésion
-                </button>
-                <button id="btn-rpg-clear" type="button"
-                  class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
-                  Vider
-                </button>
+                <button id="btn-rpg-adh-ilot" type="button" title="Déclarer cet îlot pour un adhérent" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Adhésion</button>
+                <button id="btn-rpg-clear" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">Vider</button>
               </div>
             </div>
 
             <!-- Tracer îlot -->
             <div id="tool-actions-draw" class="hidden flex items-center gap-1.5">
-              <button id="btn-draw-finish" type="button"
-                class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
+              <button id="btn-draw-finish" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition">
                 <i class="fa-solid fa-check mr-1"></i>Terminer le tracé
               </button>
-              <button id="btn-draw-undo" type="button" title="Retirer le dernier sommet"
-                class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
+              <button id="btn-draw-undo" type="button" title="Retirer le dernier sommet" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
                 <i class="fa-solid fa-rotate-left"></i>
               </button>
             </div>
 
             <!-- Regrouper -->
             <div id="tool-actions-merge" class="hidden flex items-center gap-1.5">
-              <button id="btn-merge-confirm" type="button"
-                class="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">
+              <button id="btn-merge-confirm" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">
                 <i class="fa-solid fa-code-merge mr-1"></i>Fusionner les îlots
               </button>
             </div>
 
-            <!-- Édition limites -->
+            <!-- Édition limites (avec Gomme sommet tactile) -->
             <div id="tool-actions-edit-geom" class="hidden space-y-1.5">
               <div class="flex items-center gap-1.5">
-                <button id="btn-edit-geom-save" type="button"
-                  class="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
+                <button id="btn-edit-geom-save" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
                   <i class="fa-solid fa-floppy-disk mr-1"></i>Enregistrer
                 </button>
-                <button id="btn-edit-geom-redraw" type="button"
-                  class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
-                  Retracer
-                </button>
+                <button id="btn-edit-geom-redraw" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">Retracer</button>
               </div>
-              <button id="btn-admin-edit-geom-rpg" type="button"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-500 text-slate-950 text-xs font-extrabold transition">
+              <button id="btn-admin-edit-geom-rpg" type="button" class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-500 text-slate-950 text-xs font-extrabold transition">
                 <i class="fa-solid fa-wheat-awn mr-1"></i>RPG+ / Forêt+ actif
               </button>
-              <button id="btn-edit-geom-cutout" type="button"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">
+              <button id="btn-admin-edit-geom-eraser" type="button" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white text-xs font-semibold transition">
+                <i class="fa-solid fa-eraser mr-1 text-rose-400"></i>Gomme sommet (tactile)
+              </button>
+              <button id="btn-edit-geom-cutout" type="button" class="w-full px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">
                 <i class="fa-solid fa-scissors mr-1"></i>Découper un polygone → Nouvel îlot
               </button>
             </div>
 
             <!-- Découpe polygone -->
             <div id="tool-actions-cutout" class="hidden flex items-center gap-1.5">
-              <button id="btn-cutout-finish" type="button"
-                class="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">
+              <button id="btn-cutout-finish" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold transition">
                 <i class="fa-solid fa-scissors mr-1"></i>Extraire en nouvel îlot
               </button>
-              <button id="btn-cutout-undo" type="button" title="Retirer le dernier point"
-                class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
+              <button id="btn-cutout-undo" type="button" title="Retirer le dernier point" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium transition">
                 <i class="fa-solid fa-rotate-left"></i>
               </button>
             </div>
 
-            <!-- Réglage interactif du Couloir / Périmètre + Sauvegardes collaboratives par projet -->
+            <!-- Réglage interactif du Couloir / Périmètre -->
             <div id="tool-actions-couloir" class="hidden space-y-2.5 text-xs">
               <div id="couloir-radius-controls">
                 <div class="flex items-center justify-between text-[11px] mb-1">
@@ -530,50 +472,30 @@
 
               <div class="relative">
                 <div class="flex items-center gap-1.5">
-                  <input id="couloir-add-commune-input" type="text" autocomplete="off" placeholder="Code postal ou ville à ajouter à l'axe…"
-                    class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs outline-none focus:border-amber-400" />
-                  <button id="btn-couloir-add-commune" type="button"
-                    class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0">
-                    + Axe
-                  </button>
+                  <input id="couloir-add-commune-input" type="text" autocomplete="off" placeholder="Code postal ou ville à ajouter à l'axe…" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-xs outline-none focus:border-amber-400" />
+                  <button id="btn-couloir-add-commune" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0">+ Axe</button>
                 </div>
-                <ul id="couloir-commune-suggestions"
-                  class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-700 bg-slate-900 divide-y divide-slate-800 max-h-36 overflow-y-auto shadow-xl text-[11px]"></ul>
+                <ul id="couloir-commune-suggestions" class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-700 bg-slate-900 divide-y divide-slate-800 max-h-36 overflow-y-auto shadow-xl text-[11px]"></ul>
               </div>
 
-              <p class="text-[10px] text-slate-400 leading-tight">
-                Glissez les pastilles orange pour ajuster l'axe, clic carte ou point bleu pour ajouter, clic droit sur une pastille orange pour la retirer.
-              </p>
+              <p class="text-[10px] text-slate-400 leading-tight">Glissez les pastilles orange pour ajuster l'axe, clic carte ou point bleu pour ajouter, clic droit sur une pastille orange pour la retirer.</p>
 
-              <button id="btn-couloir-reset" type="button"
-                class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-semibold transition">
-                Réinitialiser le tracé par défaut du projet
-              </button>
+              <button id="btn-couloir-reset" type="button" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-[11px] font-semibold transition">Réinitialiser le tracé par défaut du projet</button>
 
               <div class="pt-2 border-t border-slate-800 space-y-2">
                 <div class="flex items-center justify-between">
                   <span class="text-[11px] font-extrabold text-sky-300">Propositions sauvegardées (Projet)</span>
-                  <button id="btn-couloir-fit-15" type="button" title="Recadrer la carte à +15 % sur ce périmètre"
-                    class="text-[10px] font-semibold text-amber-300 hover:underline">
-                    Cadrer +15 %
-                  </button>
+                  <button id="btn-couloir-fit-15" type="button" title="Recadrer la carte à +15 % sur ce périmètre" class="text-[10px] font-semibold text-amber-300 hover:underline">Cadrer +15 %</button>
                 </div>
                 <div class="flex items-center gap-1.5">
-                  <input id="couloir-save-name-input" type="text" placeholder="Nom de la variante…"
-                    class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px] outline-none focus:border-sky-400" />
-                  <button id="btn-couloir-save-new" type="button"
-                    class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0">
-                    Sauver
-                  </button>
+                  <input id="couloir-save-name-input" type="text" placeholder="Nom de la variante…" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-white text-[11px] outline-none focus:border-sky-400" />
+                  <button id="btn-couloir-save-new" type="button" class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] shrink-0">Sauver</button>
                 </div>
                 <div id="couloir-saves-list" class="space-y-1.5 max-h-44 overflow-y-auto pr-0.5"></div>
               </div>
             </div>
 
-            <button id="btn-tool-cancel" type="button"
-              class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-600/90 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-semibold transition">
-              Quitter l'outil (Échap)
-            </button>
+            <button id="btn-tool-cancel" type="button" class="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-600/90 border border-slate-700 text-slate-300 hover:text-white text-[11px] font-semibold transition">Quitter l'outil (Échap)</button>
           </div>
         </section>
 
@@ -589,15 +511,11 @@
 
           <div class="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-slate-100">
             <div class="space-y-1.5">
-              <label for="address-search-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Adresse postale ou lieu-dit
-              </label>
+              <label for="address-search-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Adresse postale ou lieu-dit</label>
               <div class="relative flex items-center gap-1.5">
                 <div class="relative flex-1">
                   <i class="fa-solid fa-location-dot text-slate-400 text-xs absolute left-2.5 top-1/2 -translate-y-1/2"></i>
-                  <input id="address-search-input" type="text" autocomplete="off"
-                    placeholder="Ex : Lieu-dit, route, commune…"
-                    class="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs text-slate-800 outline-none transition" />
+                  <input id="address-search-input" type="text" autocomplete="off" placeholder="Ex : Lieu-dit, route, commune…" class="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs text-slate-800 outline-none transition" />
                   <button id="btn-address-clear" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                     <i class="fa-solid fa-xmark text-xs"></i>
                   </button>
@@ -618,20 +536,15 @@
               </div>
 
               <div class="relative">
-                <input id="cad-search-commune" type="text" autocomplete="off"
-                  placeholder="Commune, Code postal ou INSEE"
-                  class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs text-slate-800 outline-none" />
+                <input id="cad-search-commune" type="text" autocomplete="off" placeholder="Commune ou Code postal (ex : Carbonne, 31390)" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs text-slate-800 outline-none" />
                 <input id="cad-search-insee" type="hidden" value="" />
                 <ul id="cad-commune-suggestions" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto shadow-lg text-xs"></ul>
               </div>
 
               <div class="grid grid-cols-5 gap-1.5">
-                <input id="cad-search-section" type="text" maxlength="5" autocomplete="off" placeholder="Section (AB)"
-                  class="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs uppercase font-semibold text-slate-800 outline-none" />
-                <input id="cad-search-numero" type="text" maxlength="6" autocomplete="off" placeholder="N° (142)"
-                  class="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs font-semibold text-slate-800 outline-none" />
-                <button id="btn-cad-search" type="submit" title="Localiser la parcelle cadastrale"
-                  class="col-span-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center transition">
+                <input id="cad-search-section" type="text" maxlength="5" autocomplete="off" placeholder="Section (AB)" class="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs uppercase font-semibold text-slate-800 outline-none" />
+                <input id="cad-search-numero" type="text" maxlength="6" autocomplete="off" placeholder="N° (142)" class="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:border-sky-500 text-xs font-semibold text-slate-800 outline-none" />
+                <button id="btn-cad-search" type="submit" title="Localiser la parcelle cadastrale" class="col-span-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center justify-center transition">
                   <i class="fa-solid fa-crosshairs"></i>
                 </button>
               </div>
@@ -640,7 +553,7 @@
           </div>
         </details>
 
-        <!-- ACCORDÉON : FONDS DE CARTE, INCENDIE, QGIS & COUCHES IGN (FERMÉ PAR DÉFAUT) -->
+        <!-- ACCORDÉON : FONDS DE CARTE & COUCHES (4 SOUS-SECTIONS REPLIABLES : PARCELLES / QGIS / IGN / DRONE) -->
         <details id="acc-layers" class="bg-white group">
           <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between hover:bg-slate-50 transition">
             <div class="flex items-center gap-2">
@@ -650,245 +563,301 @@
             <i class="fa-solid fa-chevron-down accordion-chevron text-[11px] text-slate-400 transition-transform duration-150"></i>
           </summary>
 
-          <div id="layers-controls-container" class="px-3.5 pb-3.5 pt-2 space-y-2 border-t border-slate-100 text-xs">
-            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Parcellaire &amp; Périmètres du projet</p>
+          <div id="layers-controls-container" class="px-3 pb-3 pt-2 space-y-2 border-t border-slate-100 text-xs">
 
-            <!-- Parcelles adhérents -->
-            <div id="layer-card-fam-adhesion" class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2 space-y-1">
-              <div class="flex items-center justify-between gap-1.5">
-                <label class="flex items-center gap-2 font-bold text-emerald-950 cursor-pointer min-w-0">
-                  <input id="layer-toggle-fam-adhesion" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
-                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0"></span>
-                  <span class="truncate">Parcelles adhérents</span>
-                </label>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <span id="layer-adh-locked-badge" class="hidden px-1.5 py-0.2 rounded bg-emerald-200/80 text-emerald-900 text-[9px] font-bold">Fixe</span>
-                  <span id="layer-opacity-val-fam-adhesion" class="layer-opacity-control hidden text-[10px] font-mono text-emerald-800">100%</span>
-                </div>
-              </div>
-              <input id="layer-opacity-fam-adhesion" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Parcelles assujetties au projet (Prospection) -->
-            <div id="layer-card-fam-prospection" class="rounded-lg bg-sky-50/70 border border-sky-200 p-2 space-y-1">
-              <div class="flex items-center justify-between gap-1.5">
-                <label class="flex items-center gap-2 font-bold text-sky-950 cursor-pointer min-w-0">
-                  <input id="layer-toggle-fam-prospection" type="checkbox" checked class="rounded text-sky-600 focus:ring-sky-500" />
-                  <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
-                  <span class="truncate">Parcelles assujetties au projet</span>
-                </label>
-                <span id="layer-opacity-val-fam-prospection" class="layer-opacity-control hidden text-[10px] font-mono text-sky-800">100%</span>
-              </div>
-              <input id="layer-opacity-fam-prospection" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Périmètre du projet / Couloir -->
-            <div id="layer-card-couloir" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-couloir" type="checkbox" checked class="rounded text-sky-600 focus:ring-sky-500" />
-                  <i class="fa-solid fa-route text-sky-500 text-[11px]"></i>
-                  <span id="lbl-layer-couloir">Périmètre du Couloir</span>
-                </label>
-                <span id="layer-opacity-val-couloir" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
-              </div>
-              <input id="layer-opacity-couloir" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Couche Incendie 1 : Contour extérieur global de la zone brûlée (vue publique par défaut en Forêt) -->
-            <div id="layer-card-fire-outer" class="hidden rounded-lg bg-orange-50/80 border border-orange-300 p-2 space-y-1">
-              <div class="flex items-center justify-between gap-1">
-                <label class="flex items-center gap-2 font-bold text-orange-950 cursor-pointer min-w-0">
-                  <input id="layer-toggle-fire-outer" type="checkbox" checked class="rounded text-orange-600 focus:ring-orange-500" />
-                  <i class="fa-solid fa-fire text-orange-600 text-[11px] shrink-0"></i>
-                  <span id="lbl-layer-fire-outer" class="truncate">Contour zone brûlée</span>
-                </label>
-                <span id="layer-opacity-val-fire-outer" class="layer-opacity-control hidden text-[10px] font-mono text-orange-800">85%</span>
-              </div>
-              <input id="layer-opacity-fire-outer" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Couche Incendie 2 : Sous-zones d'intensité des dégâts (Copernicus Grading — Admin / Master uniquement) -->
-            <div id="layer-card-fire-grading" class="hidden rounded-lg bg-red-50/80 border border-red-300 p-2 space-y-1">
-              <div class="flex items-center justify-between gap-1">
-                <label class="flex items-center gap-2 font-bold text-red-950 cursor-pointer min-w-0">
-                  <input id="layer-toggle-fire-grading" type="checkbox" checked class="rounded text-red-600 focus:ring-red-500" />
-                  <i class="fa-solid fa-temperature-arrow-up text-red-600 text-[11px] shrink-0"></i>
-                  <span class="truncate">Intensité brûlis (Admin)</span>
-                </label>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button id="btn-open-fire-legend" type="button" class="px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-900 text-[10px] font-bold">
-                    Légende
-                  </button>
-                  <span id="layer-opacity-val-fire-grading" class="layer-opacity-control hidden text-[10px] font-mono text-red-800">70%</span>
-                </div>
-              </div>
-              <input id="layer-opacity-fire-grading" type="range" min="0" max="100" value="70" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Statut rouge Interdiction drone (Admin / Master uniquement) -->
-            <div id="layer-card-interdiction" class="hidden rounded-lg bg-red-50/70 border border-red-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-bold text-red-950 cursor-pointer">
-                  <input id="layer-toggle-interdiction" type="checkbox" checked class="rounded text-red-600 focus:ring-red-500" />
-                  <i class="fa-solid fa-ban text-red-600 text-[11px]"></i>
-                  <span>Zones statut rouge (drone)</span>
-                </label>
-                <span id="layer-opacity-val-interdiction" class="layer-opacity-control hidden text-[10px] font-mono text-red-800">100%</span>
-              </div>
-              <input id="layer-opacity-interdiction" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- COUCHES PERSONNALISÉES QGIS (GEOJSON & TUILES XYZ) -->
-            <div id="qgis-layers-block" class="hidden pt-1 space-y-1.5">
-              <div class="flex items-center justify-between">
-                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <span>Cartes &amp; Couches QGIS</span>
-                  <button id="btn-info-qgis" type="button" data-help-topic="qgis_import" title="Rappel des paramètres d'export QGIS (GeoJSON &amp; pas-à-pas Tuiles XYZ via GitHub)"
-                    class="info-help-btn">i</button>
+            <!-- SOUS-SECTION 1 : PARCELLES & PÉRIMÈTRES -->
+            <details id="layers-sec-parcelles" open class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <summary class="px-2.5 py-2 bg-slate-100/80 hover:bg-slate-100 cursor-pointer flex items-center justify-between select-none">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <i class="fa-solid fa-draw-polygon text-emerald-600 text-[10px]"></i>
+                  <span>Parcelles &amp; Périmètres</span>
                 </span>
-                <button id="btn-add-qgis-layer" type="button"
-                  class="hidden px-2 py-0.5 rounded bg-slate-800 hover:bg-sky-600 text-white text-[10px] font-bold transition">
-                  + Couche QGIS
-                </button>
-              </div>
-              <div id="qgis-layers-list" class="space-y-1.5"></div>
-            </div>
-
-            <p class="pt-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Fonds IGN &amp; Référentiels</p>
-
-            <!-- Carte IGN v2 (Par défaut) -->
-            <div id="layer-card-planign" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-planign" type="checkbox" checked class="rounded text-slate-800 focus:ring-slate-700" />
-                  <i class="fa-solid fa-map text-emerald-600 text-[11px]"></i>
-                  <span>Carte IGN v2</span>
-                </label>
-                <span id="layer-opacity-val-planign" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">100%</span>
-              </div>
-              <input id="layer-opacity-planign" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Photo satellite IGN -->
-            <div id="layer-card-ortho" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-ortho" type="checkbox" class="rounded text-slate-800 focus:ring-slate-700" />
-                  <i class="fa-solid fa-satellite text-sky-600 text-[11px]"></i>
-                  <span>Photo satellite IGN</span>
-                </label>
-                <span id="layer-opacity-val-ortho" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">100%</span>
-              </div>
-              <input id="layer-opacity-ortho" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- OpenStreetMap -->
-            <div id="layer-card-osm" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-osm" type="checkbox" class="rounded text-slate-800 focus:ring-slate-700" />
-                  <i class="fa-solid fa-earth-europe text-teal-600 text-[11px]"></i>
-                  <span>Plan OpenStreetMap</span>
-                </label>
-                <span id="layer-opacity-val-osm" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
-              </div>
-              <input id="layer-opacity-osm" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Emplacement principal des couches Forêt lorsque le projet actif est au thème « Forêt » -->
-            <div id="slot-foret-primary-layers" class="space-y-2"></div>
-
-            <!-- Cultures RPG IGN -->
-            <div id="layer-card-rpg" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between gap-1">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-rpg" type="checkbox" class="rounded text-lime-600 focus:ring-lime-500" />
-                  <i class="fa-solid fa-wheat-awn text-lime-600 text-[11px]"></i>
-                  <span>Cultures RPG (IGN)</span>
-                </label>
-                <div class="flex items-center gap-1.5">
-                  <button id="btn-open-rpg-legend" type="button" class="px-1.5 py-0.5 rounded bg-lime-100 hover:bg-lime-200 text-lime-900 text-[10px] font-bold">
-                    Légende
-                  </button>
-                  <span id="layer-opacity-val-rpg" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">65%</span>
-                </div>
-              </div>
-              <input id="layer-opacity-rpg" type="range" min="0" max="100" value="65" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Cadastre IGN -->
-            <div id="layer-card-cadastre" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-cadastre" type="checkbox" class="rounded text-amber-600 focus:ring-amber-500" />
-                  <i class="fa-solid fa-border-all text-amber-600 text-[11px]"></i>
-                  <span>Cadastre IGN</span>
-                </label>
-                <span id="layer-opacity-val-cadastre" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
-              </div>
-              <input id="layer-opacity-cadastre" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Routes IGN -->
-            <div id="layer-card-routes" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                  <input id="layer-toggle-routes" type="checkbox" class="rounded text-orange-600 focus:ring-orange-500" />
-                  <i class="fa-solid fa-road text-orange-500 text-[11px]"></i>
-                  <span>Routes IGN</span>
-                </label>
-                <span id="layer-opacity-val-routes" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">80%</span>
-              </div>
-              <input id="layer-opacity-routes" type="range" min="0" max="100" value="80" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Carte UAS IGN / DGAC (Admin / Master uniquement — Agriculture & Forêt) -->
-            <div id="layer-card-uas" class="hidden rounded-lg bg-red-50/50 border border-red-200 p-2 space-y-1">
-              <div class="flex items-center justify-between">
-                <label class="flex items-center gap-2 font-semibold text-red-950 cursor-pointer">
-                  <input id="layer-toggle-uas" type="checkbox" class="rounded text-red-600 focus:ring-red-500" />
-                  <i class="fa-solid fa-plane-circle-exclamation text-red-600 text-[11px]"></i>
-                  <span>Carte UAS (IGN / DGAC)</span>
-                </label>
-                <span id="layer-opacity-val-uas" class="layer-opacity-control hidden text-[10px] font-mono text-red-800">65%</span>
-              </div>
-              <input id="layer-opacity-uas" type="range" min="0" max="100" value="65" class="layer-opacity-control hidden gis-slider w-full" />
-            </div>
-
-            <!-- Sous-menu replié en thème Agriculture pour garder BD Forêt® v2 disponible sans encombrer -->
-            <details id="details-agri-extra-foret" class="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-2">
-              <summary class="cursor-pointer flex items-center justify-between text-[11px] font-semibold text-slate-600">
-                <span class="flex items-center gap-1.5">
-                  <i class="fa-solid fa-tree text-emerald-700 text-[10px]"></i>
-                  <span>Couches forestières disponibles (option)</span>
-                </span>
-                <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform"></i>
+                <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform duration-150"></i>
               </summary>
-              <div id="slot-agri-extra-foret-layers" class="pt-2 space-y-2">
-                <!-- IGN BD Forêt® v2 (déplacée automatiquement dans slot-foret-primary-layers en thème Forêt) -->
-                <div id="layer-card-bdforet" class="rounded-lg bg-emerald-50/50 border border-emerald-200 p-2 space-y-1">
-                  <div class="flex items-center justify-between gap-1">
-                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                      <input id="layer-toggle-bdforet" type="checkbox" class="rounded text-emerald-700 focus:ring-emerald-600" />
-                      <i class="fa-solid fa-tree text-emerald-700 text-[11px]"></i>
-                      <span>IGN BD Forêt® v2</span>
+              <div class="p-2 space-y-1.5 border-t border-slate-100">
+                <!-- Parcelles adhérents -->
+                <div id="layer-card-fam-adhesion" class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <label class="flex items-center gap-2 font-bold text-emerald-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-fam-adhesion" type="checkbox" checked class="rounded text-emerald-600 focus:ring-emerald-500" />
+                      <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 shrink-0"></span>
+                      <span class="truncate">Parcelles adhérents</span>
                     </label>
-                    <div class="flex items-center gap-1.5">
-                      <button id="btn-open-foret-legend" type="button" class="px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-950 text-[10px] font-bold">
-                        Essences
-                      </button>
-                      <span id="layer-opacity-val-bdforet" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">68%</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <span id="layer-adh-locked-badge" class="hidden px-1.5 py-0.2 rounded bg-emerald-200/80 text-emerald-900 text-[9px] font-bold">Fixe</span>
+                      <span id="layer-opacity-val-fam-adhesion" class="layer-opacity-control hidden text-[10px] font-mono text-emerald-800">100%</span>
                     </div>
                   </div>
-                  <input id="layer-opacity-bdforet" type="range" min="0" max="100" value="68" class="layer-opacity-control hidden gis-slider w-full" />
+                  <input id="layer-opacity-fam-adhesion" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Parcelles assujetties au projet (Prospection) -->
+                <div id="layer-card-fam-prospection" class="rounded-lg bg-sky-50/70 border border-sky-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1.5">
+                    <label class="flex items-center gap-2 font-bold text-sky-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-fam-prospection" type="checkbox" checked class="rounded text-sky-600 focus:ring-sky-500" />
+                      <span class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
+                      <span class="truncate">Parcelles assujetties au projet</span>
+                    </label>
+                    <span id="layer-opacity-val-fam-prospection" class="layer-opacity-control hidden text-[10px] font-mono text-sky-800">100%</span>
+                  </div>
+                  <input id="layer-opacity-fam-prospection" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Périmètre du projet / Couloir -->
+                <div id="layer-card-couloir" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-couloir" type="checkbox" checked class="rounded text-sky-600 focus:ring-sky-500" />
+                      <i class="fa-solid fa-route text-sky-500 text-[11px]"></i>
+                      <span id="lbl-layer-couloir">Périmètre du Couloir</span>
+                    </label>
+                    <span id="layer-opacity-val-couloir" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
+                  </div>
+                  <input id="layer-opacity-couloir" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Couche Incendie 1 : Contour extérieur global de la zone brûlée -->
+                <div id="layer-card-fire-outer" class="hidden rounded-lg bg-orange-50/80 border border-orange-300 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <label class="flex items-center gap-2 font-bold text-orange-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-fire-outer" type="checkbox" checked class="rounded text-orange-600 focus:ring-orange-500" />
+                      <i class="fa-solid fa-fire text-orange-600 text-[11px] shrink-0"></i>
+                      <span id="lbl-layer-fire-outer" class="truncate">Contour zone brûlée</span>
+                    </label>
+                    <span id="layer-opacity-val-fire-outer" class="layer-opacity-control hidden text-[10px] font-mono text-orange-800">85%</span>
+                  </div>
+                  <input id="layer-opacity-fire-outer" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Couche Incendie 2 : Sous-zones d'intensité des dégâts (Admin / Master) -->
+                <div id="layer-card-fire-grading" class="hidden rounded-lg bg-red-50/80 border border-red-300 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <label class="flex items-center gap-2 font-bold text-red-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-fire-grading" type="checkbox" checked class="rounded text-red-600 focus:ring-red-500" />
+                      <i class="fa-solid fa-temperature-arrow-up text-red-600 text-[11px] shrink-0"></i>
+                      <span class="truncate">Intensité brûlis (Admin)</span>
+                    </label>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button id="btn-open-fire-legend" type="button" class="px-1.5 py-0.5 rounded bg-red-100 hover:bg-red-200 text-red-900 text-[10px] font-bold">Légende</button>
+                      <span id="layer-opacity-val-fire-grading" class="layer-opacity-control hidden text-[10px] font-mono text-red-800">70%</span>
+                    </div>
+                  </div>
+                  <input id="layer-opacity-fire-grading" type="range" min="0" max="100" value="70" class="layer-opacity-control hidden gis-slider w-full" />
                 </div>
               </div>
             </details>
+
+            <!-- SOUS-SECTION 2 : QGIS (GEOJSON & TUILES XYZ) -->
+            <details id="qgis-layers-block" open class="hidden rounded-xl border border-indigo-200 bg-white overflow-hidden">
+              <summary class="px-2.5 py-2 bg-indigo-50/70 hover:bg-indigo-50 cursor-pointer flex items-center justify-between gap-1.5 select-none">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
+                  <i class="fa-solid fa-layer-group text-indigo-600 text-[10px]"></i>
+                  <span>QGIS — Cartes &amp; Couches</span>
+                  <button id="btn-info-qgis" type="button" data-help-topic="qgis_import" title="Paramètres d'export QGIS (GeoJSON &amp; Tuiles XYZ via GitHub)" class="info-help-btn">i</button>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button id="btn-add-qgis-layer" type="button" class="hidden px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-600 text-white text-[10px] font-bold transition">+ Couche</button>
+                  <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform duration-150"></i>
+                </div>
+              </summary>
+              <div id="qgis-layers-list" class="p-2 space-y-1.5 border-t border-indigo-100"></div>
+            </details>
+
+            <!-- SOUS-SECTION 3 : IGN — FONDS & RÉFÉRENTIELS -->
+            <details id="layers-sec-ign" open class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <summary class="px-2.5 py-2 bg-slate-100/80 hover:bg-slate-100 cursor-pointer flex items-center justify-between select-none">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <i class="fa-solid fa-map text-sky-600 text-[10px]"></i>
+                  <span>IGN — Fonds &amp; Référentiels</span>
+                </span>
+                <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform duration-150"></i>
+              </summary>
+              <div class="p-2 space-y-1.5 border-t border-slate-100">
+                <!-- Carte IGN v2 (Par défaut) -->
+                <div id="layer-card-planign" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-planign" type="checkbox" checked class="rounded text-slate-800 focus:ring-slate-700" />
+                      <i class="fa-solid fa-map text-emerald-600 text-[11px]"></i>
+                      <span>Carte IGN v2</span>
+                    </label>
+                    <span id="layer-opacity-val-planign" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">100%</span>
+                  </div>
+                  <input id="layer-opacity-planign" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Photo satellite IGN -->
+                <div id="layer-card-ortho" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-ortho" type="checkbox" class="rounded text-slate-800 focus:ring-slate-700" />
+                      <i class="fa-solid fa-satellite text-sky-600 text-[11px]"></i>
+                      <span>Photo satellite IGN</span>
+                    </label>
+                    <span id="layer-opacity-val-ortho" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">100%</span>
+                  </div>
+                  <input id="layer-opacity-ortho" type="range" min="0" max="100" value="100" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- OpenStreetMap -->
+                <div id="layer-card-osm" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-osm" type="checkbox" class="rounded text-slate-800 focus:ring-slate-700" />
+                      <i class="fa-solid fa-earth-europe text-teal-600 text-[11px]"></i>
+                      <span>Plan OpenStreetMap</span>
+                    </label>
+                    <span id="layer-opacity-val-osm" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
+                  </div>
+                  <input id="layer-opacity-osm" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Emplacement principal BD Forêt® v2 en thème Forêt -->
+                <div id="slot-foret-primary-layers" class="space-y-1.5"></div>
+
+                <!-- Cultures RPG IGN -->
+                <div id="layer-card-rpg" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-rpg" type="checkbox" class="rounded text-lime-600 focus:ring-lime-500" />
+                      <i class="fa-solid fa-wheat-awn text-lime-600 text-[11px]"></i>
+                      <span>Cultures RPG (IGN)</span>
+                    </label>
+                    <div class="flex items-center gap-1.5">
+                      <button id="btn-open-rpg-legend" type="button" class="px-1.5 py-0.5 rounded bg-lime-100 hover:bg-lime-200 text-lime-900 text-[10px] font-bold">Légende</button>
+                      <span id="layer-opacity-val-rpg" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">65%</span>
+                    </div>
+                  </div>
+                  <input id="layer-opacity-rpg" type="range" min="0" max="100" value="65" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Cadastre IGN -->
+                <div id="layer-card-cadastre" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-cadastre" type="checkbox" class="rounded text-amber-600 focus:ring-amber-500" />
+                      <i class="fa-solid fa-border-all text-amber-600 text-[11px]"></i>
+                      <span>Cadastre IGN</span>
+                    </label>
+                    <span id="layer-opacity-val-cadastre" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">85%</span>
+                  </div>
+                  <input id="layer-opacity-cadastre" type="range" min="0" max="100" value="85" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Routes IGN -->
+                <div id="layer-card-routes" class="rounded-lg bg-slate-50 border border-slate-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                      <input id="layer-toggle-routes" type="checkbox" class="rounded text-orange-600 focus:ring-orange-500" />
+                      <i class="fa-solid fa-road text-orange-500 text-[11px]"></i>
+                      <span>Routes IGN</span>
+                    </label>
+                    <span id="layer-opacity-val-routes" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">80%</span>
+                  </div>
+                  <input id="layer-opacity-routes" type="range" min="0" max="100" value="80" class="layer-opacity-control hidden gis-slider w-full" />
+                </div>
+
+                <!-- Sous-menu replié en thème Agriculture pour garder BD Forêt® v2 disponible -->
+                <details id="details-agri-extra-foret" class="rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-2">
+                  <summary class="cursor-pointer flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                    <span class="flex items-center gap-1.5">
+                      <i class="fa-solid fa-tree text-emerald-700 text-[10px]"></i>
+                      <span>Couches forestières disponibles (option)</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform"></i>
+                  </summary>
+                  <div id="slot-agri-extra-foret-layers" class="pt-2 space-y-1.5">
+                    <div id="layer-card-bdforet" class="rounded-lg bg-emerald-50/50 border border-emerald-200 p-2 space-y-1">
+                      <div class="flex items-center justify-between gap-1">
+                        <label class="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                          <input id="layer-toggle-bdforet" type="checkbox" class="rounded text-emerald-700 focus:ring-emerald-600" />
+                          <i class="fa-solid fa-tree text-emerald-700 text-[11px]"></i>
+                          <span>IGN BD Forêt® v2</span>
+                        </label>
+                        <div class="flex items-center gap-1.5">
+                          <button id="btn-open-foret-legend" type="button" class="px-1.5 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-950 text-[10px] font-bold">Essences</button>
+                          <span id="layer-opacity-val-bdforet" class="layer-opacity-control hidden text-[10px] font-mono text-slate-500">68%</span>
+                        </div>
+                      </div>
+                      <input id="layer-opacity-bdforet" type="range" min="0" max="100" value="68" class="layer-opacity-control hidden gis-slider w-full" />
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </details>
+
+            <!-- SOUS-SECTION 4 : DRONE (CARTE UAS -> RECHERCHE NOTAM -> NOTAM -> ZONE ROUGE) -->
+            <details id="layers-sec-drone" open class="hidden rounded-xl border border-red-200 bg-white overflow-hidden">
+              <summary class="px-2.5 py-2 bg-red-50/70 hover:bg-red-50 cursor-pointer flex items-center justify-between select-none">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-red-950 flex items-center gap-1.5">
+                  <i class="fa-solid fa-helicopter text-red-600 text-[10px]"></i>
+                  <span>Drone — UAS, NOTAM &amp; Zones rouges</span>
+                </span>
+                <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-slate-400 transition-transform duration-150"></i>
+              </summary>
+              <div class="p-2 space-y-1.5 border-t border-red-100">
+                <!-- 1. Carte UAS IGN / DGAC -->
+                <div id="layer-card-uas" class="rounded-lg bg-red-50/40 border border-red-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-semibold text-red-950 cursor-pointer">
+                      <input id="layer-toggle-uas" type="checkbox" class="rounded text-red-600 focus:ring-red-500" />
+                      <i class="fa-solid fa-plane-circle-exclamation text-red-600 text-[11px]"></i>
+                      <span>Carte UAS (IGN / DGAC)</span>
+                    </label>
+                    <span id="layer-opacity-val-uas" class="layer-opacity-control text-[10px] font-mono text-red-800">65%</span>
+                  </div>
+                  <input id="layer-opacity-uas" type="range" min="0" max="100" value="65" class="layer-opacity-control gis-slider w-full" />
+                </div>
+
+                <!-- 2. Recherche NOTAM (points GPS sauvegardés & cercles cyan #06b6d4) -->
+                <div id="layer-card-notam-search" class="rounded-lg bg-cyan-50/60 border border-cyan-300 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <label class="flex items-center gap-2 font-bold text-cyan-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-notam-search" type="checkbox" checked class="rounded text-cyan-600 focus:ring-cyan-500" />
+                      <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 shrink-0"></span>
+                      <span class="truncate">Recherche NOTAM</span>
+                    </label>
+                    <span id="layer-opacity-val-notam-search" class="layer-opacity-control text-[10px] font-mono text-cyan-800">85%</span>
+                  </div>
+                  <input id="layer-opacity-notam-search" type="range" min="0" max="100" value="85" class="layer-opacity-control gis-slider w-full" />
+                </div>
+
+                <!-- 3. NOTAM (cercles des résultats SOFIA / Autorouter) -->
+                <div id="layer-card-notam" class="rounded-lg bg-purple-50/50 border border-purple-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between gap-1">
+                    <label class="flex items-center gap-2 font-bold text-purple-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-notam" type="checkbox" checked class="rounded text-purple-600 focus:ring-purple-500" />
+                      <i class="fa-solid fa-tower-broadcast text-purple-600 text-[11px] shrink-0"></i>
+                      <span class="truncate">NOTAM</span>
+                    </label>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button id="btn-layer-clear-notam" type="button" title="Effacer les cercles de résultats NOTAM affichés" class="px-1.5 py-0.5 rounded bg-purple-100 hover:bg-red-600 text-purple-900 hover:text-white text-[10px] font-bold transition">Effacer</button>
+                      <span id="layer-opacity-val-notam" class="layer-opacity-control text-[10px] font-mono text-purple-800">90%</span>
+                    </div>
+                  </div>
+                  <input id="layer-opacity-notam" type="range" min="0" max="100" value="90" class="layer-opacity-control gis-slider w-full" />
+                </div>
+
+                <!-- 4. Zones statut rouge (drone) -->
+                <div id="layer-card-interdiction" class="rounded-lg bg-red-50/70 border border-red-200 p-2 space-y-1">
+                  <div class="flex items-center justify-between">
+                    <label class="flex items-center gap-2 font-bold text-red-950 cursor-pointer">
+                      <input id="layer-toggle-interdiction" type="checkbox" checked class="rounded text-red-600 focus:ring-red-500" />
+                      <i class="fa-solid fa-ban text-red-600 text-[11px]"></i>
+                      <span>Zones statut rouge (drone)</span>
+                    </label>
+                    <span id="layer-opacity-val-interdiction" class="layer-opacity-control text-[10px] font-mono text-red-800">100%</span>
+                  </div>
+                  <input id="layer-opacity-interdiction" type="range" min="0" max="100" value="100" class="layer-opacity-control gis-slider w-full" />
+                </div>
+              </div>
+            </details>
+
           </div>
         </details>
 
-        <!-- SECTION ÎLOTS, COMPTEURS DU PROJET, FILTRES & LOT -->
+        <!-- SECTION ÎLOTS, COMPTEURS DU PROJET, POINTS NOTAM, ZONES ROUGES & LISTE -->
         <section class="p-3.5 bg-slate-50 flex flex-col space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
@@ -897,29 +866,21 @@
             </div>
 
             <div class="flex items-center gap-1">
-              <button id="btn-toggle-commune-tree" type="button" aria-pressed="true"
-                title="Grouper par Commune"
-                class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-900 text-white text-[11px] font-semibold flex items-center gap-1 transition">
+              <button id="btn-toggle-commune-tree" type="button" aria-pressed="true" title="Grouper par Commune" class="px-2 py-1 rounded-lg border border-slate-200 bg-slate-900 text-white text-[11px] font-semibold flex items-center gap-1 transition">
                 <i class="fa-solid fa-folder-tree text-[11px]"></i>
                 <span class="hidden sm:inline">Communes</span>
               </button>
 
-              <button id="btn-toggle-status-opacity" type="button" aria-expanded="false"
-                title="Couleurs et opacités par statut"
-                class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold items-center gap-1 transition">
+              <button id="btn-toggle-status-opacity" type="button" aria-expanded="false" title="Couleurs et opacités par statut" class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-[11px] font-semibold items-center gap-1 transition">
                 <i class="fa-solid fa-sliders text-[11px]"></i>
               </button>
 
-              <button id="btn-toggle-batch-mode" type="button"
-                title="Sélection multiple en lot"
-                class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 text-[11px] font-semibold items-center gap-1 transition">
+              <button id="btn-toggle-batch-mode" type="button" title="Sélection multiple en lot" class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 text-[11px] font-semibold items-center gap-1 transition">
                 <i class="fa-solid fa-check-double text-[11px]"></i>
                 <span class="hidden sm:inline">Lot</span>
               </button>
 
-              <button id="btn-toggle-trash" type="button" aria-pressed="false"
-                title="Afficher la corbeille"
-                class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 text-[11px] font-semibold items-center gap-1 transition">
+              <button id="btn-toggle-trash" type="button" aria-pressed="false" title="Afficher la corbeille" class="hidden px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-red-50 text-slate-600 hover:text-red-600 text-[11px] font-semibold items-center gap-1 transition">
                 <i class="fa-solid fa-trash-can text-[11px]"></i>
                 <span id="trash-count-badge" class="text-[10px] font-bold">0</span>
               </button>
@@ -950,8 +911,7 @@
           </div>
 
           <!-- Compteur personnel cliquable de l'Adhérent connecté -->
-          <div id="adherent-own-surface-box" title="Cliquer pour cadrer la carte sur mes parcelles"
-            class="hidden rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 shadow-sm flex items-center justify-between cursor-pointer transition">
+          <div id="adherent-own-surface-box" title="Cliquer pour cadrer la carte sur mes parcelles" class="hidden rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white p-2.5 shadow-sm flex items-center justify-between cursor-pointer transition">
             <div>
               <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-100">Ma surface déclarée sur ce projet</p>
               <p class="text-sm font-extrabold"><span id="stat-adherent-own-ha">0,00 ha</span></p>
@@ -962,20 +922,58 @@
           <!-- Panneau d'opacité par statut -->
           <div id="status-opacity-panel" class="hidden rounded-xl bg-white border border-slate-200 p-2.5 space-y-2 shadow-2xs text-[11px]"></div>
 
+          <!-- ENCART ADMIN : INTENSITÉ SURFACE ZONES ROUGES & RÉACTIVATION 1 CLIC -->
+          <div id="red-zones-quick-box" class="hidden rounded-xl bg-red-50/80 border border-red-200 p-2.5 space-y-1.5 text-[11px]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-extrabold text-red-950 flex items-center gap-1.5 min-w-0">
+                <i class="fa-solid fa-ban text-red-600 text-[11px] shrink-0"></i>
+                <span class="truncate">Zones rouges (<span id="red-zones-quick-count">0</span>)</span>
+              </span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span id="red-zones-fill-val" class="font-mono text-[10px] text-red-800">55%</span>
+                <button id="btn-red-zones-reactivate" type="button" title="Réafficher toutes les zones rouges avec leur intensité normale" class="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold transition">Réactiver</button>
+              </div>
+            </div>
+            <input id="red-zones-fill-slider" type="range" min="0" max="100" value="55" title="Régler l'intensité de la surface des zones rouges" class="gis-slider w-full" />
+          </div>
+
+          <!-- ENCART ADMIN REPLIABLE : LISTE DES POINTS « RECHERCHE NOTAM » DU PROJET -->
+          <details id="admin-notam-searches-box" class="hidden rounded-xl border border-cyan-300 bg-white overflow-hidden text-[11px]">
+            <summary class="px-2.5 py-2 bg-cyan-50/80 hover:bg-cyan-50 cursor-pointer flex items-center justify-between gap-2 select-none">
+              <span class="font-extrabold text-cyan-950 flex items-center gap-1.5 min-w-0">
+                <span id="notam-searches-alert-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                <span class="truncate">Points Recherche NOTAM</span>
+                <span id="notam-searches-count-badge" class="px-1.5 py-0.2 rounded-full bg-cyan-200/80 text-cyan-950 text-[10px] font-extrabold">0</span>
+              </span>
+              <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-cyan-700 transition-transform duration-150"></i>
+            </summary>
+            <div class="p-2.5 space-y-2 border-t border-cyan-100 bg-slate-50/50">
+              <div class="flex items-center justify-between gap-2">
+                <label for="notam-stale-days-input" class="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                  <span>Alerte rouge après :</span>
+                  <input id="notam-stale-days-input" type="number" min="1" max="90" value="7" class="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-center font-extrabold text-slate-800 outline-none" />
+                  <span>j</span>
+                </label>
+                <button id="btn-new-notam-search-point" type="button" class="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-extrabold flex items-center gap-1 transition">
+                  <i class="fa-solid fa-plus text-[9px]"></i>
+                  <span>Nouveau point</span>
+                </button>
+              </div>
+              <div id="notam-searches-sidebar-list" class="space-y-1.5 max-h-40 overflow-y-auto pr-0.5"></div>
+            </div>
+          </details>
+
           <!-- Recherche multi-critères & filtres -->
           <div class="space-y-1.5">
             <div class="relative">
               <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-2.5 top-1/2 -translate-y-1/2"></i>
-              <input id="ilot-search-input" type="text" autocomplete="off"
-                placeholder="Multi-critères : commune, essence / culture, -terme…"
-                class="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-sky-500 text-xs text-slate-800 outline-none transition" />
+              <input id="ilot-search-input" type="text" autocomplete="off" placeholder="Multi-critères : commune, essence / culture, -terme…" class="w-full pl-7 pr-7 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-sky-500 text-xs text-slate-800 outline-none transition" />
               <button id="btn-ilot-search-clear" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
                 <i class="fa-solid fa-xmark text-xs"></i>
               </button>
             </div>
 
-            <select id="ilot-status-filter" aria-label="Filtrer par statut"
-              class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-sky-500 text-xs font-medium text-slate-800 outline-none">
+            <select id="ilot-status-filter" aria-label="Filtrer par statut" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-sky-500 text-xs font-medium text-slate-800 outline-none">
               <option value="all">Tous les statuts</option>
               <option value="family:prospection">Parcelles assujetties au projet uniquement</option>
               <option value="family:adhesion">Parcelles adhérents uniquement</option>
@@ -1054,18 +1052,15 @@
 
           <!-- Barre Export / Import du projet actif (Admin du projet & Master) -->
           <div id="import-export-bar" class="hidden pt-2 border-t border-slate-200 grid grid-cols-3 gap-1.5">
-            <button id="btn-export-csv" type="button"
-              class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
+            <button id="btn-export-csv" type="button" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
               <i class="fa-solid fa-file-csv text-emerald-600"></i>
               <span>Export CSV</span>
             </button>
-            <button id="btn-export-json" type="button"
-              class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
+            <button id="btn-export-json" type="button" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
               <i class="fa-solid fa-file-code text-sky-600"></i>
               <span>Export JSON</span>
             </button>
-            <button id="btn-import-json" type="button"
-              class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-amber-50 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
+            <button id="btn-import-json" type="button" class="px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-amber-50 text-slate-700 text-[11px] font-semibold flex items-center justify-center gap-1 transition">
               <i class="fa-solid fa-file-import text-amber-600"></i>
               <span>Import JSON</span>
             </button>
@@ -1080,9 +1075,13 @@
     <main id="map-wrapper" class="flex-1 relative min-w-0 h-full bg-slate-900">
       <div id="map" aria-label="Carte interactive CASDAR Project"></div>
 
+      <!-- Bouton terrain « Ma position GPS » (au-dessus des boutons +/- de zoom) -->
+      <button id="btn-locate-me" type="button" title="Ma position GPS sur le terrain" aria-label="Ma position GPS">
+        <i class="fa-solid fa-location-crosshairs text-sm"></i>
+      </button>
+
       <!-- Bandeau Mode Présentation -->
-      <div id="presentation-banner"
-        class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1050] bg-slate-900/95 backdrop-blur-md text-white px-4 py-2 rounded-2xl border border-slate-700 shadow-2xl items-center gap-4">
+      <div id="presentation-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1050] bg-slate-900/95 backdrop-blur-md text-white px-4 py-2 rounded-2xl border border-slate-700 shadow-2xl items-center gap-4">
         <div class="flex items-center gap-2">
           <span class="theme-logo-badge w-7 h-7 rounded-lg flex items-center justify-center">
             <i class="fa-solid fa-seedling text-xs text-white"></i>
@@ -1101,63 +1100,51 @@
             Adhésion : <strong id="pres-adhesion-ha">0,00 ha</strong>
           </span>
         </div>
-        <button id="btn-exit-presentation" type="button"
-          class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-red-600 border border-slate-700 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition">
+        <button id="btn-exit-presentation" type="button" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-red-600 border border-slate-700 text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition">
           <i class="fa-solid fa-compress text-xs"></i>
           <span>Quitter</span>
         </button>
       </div>
 
       <!-- Boîte flottante 4 boutons Déclaration Adhérent (haut-droite) -->
-      <div id="adh-floating-declare-box"
-        class="hidden absolute top-3 right-3 z-[1000] bg-slate-900/90 backdrop-blur-md text-white p-1.5 rounded-xl border border-slate-700/90 shadow-lg pointer-events-auto select-none">
+      <div id="adh-floating-declare-box" class="hidden absolute top-3 right-3 z-[1000] bg-slate-900/90 backdrop-blur-md text-white p-1.5 rounded-xl border border-slate-700/90 shadow-lg pointer-events-auto select-none">
         <div class="grid grid-cols-2 gap-1">
-          <button id="btn-float-adh-rpg" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold bg-sky-500 text-slate-950 flex items-center justify-center gap-1.5 transition">
+          <button id="btn-float-adh-rpg" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-extrabold bg-sky-500 text-slate-950 flex items-center justify-center gap-1.5 transition">
             <i id="icon-float-adh-primary" class="fa-solid fa-wheat-awn text-[11px]"></i>
             <span id="lbl-float-adh-primary">RPG</span>
           </button>
-          <button id="btn-float-adh-cadastre" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center gap-1.5 transition">
+          <button id="btn-float-adh-cadastre" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-border-all text-[11px]"></i>
             <span>Cadastre</span>
           </button>
-          <button id="btn-float-adh-validate" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/55 text-white/80 flex items-center justify-center gap-1.5 transition">
+          <button id="btn-float-adh-validate" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600/55 text-white/80 flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-check text-[11px]"></i>
             <span>Valider</span>
           </button>
-          <button id="btn-float-adh-cancel" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white flex items-center justify-center gap-1.5 transition">
+          <button id="btn-float-adh-cancel" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-xmark text-[11px]"></i>
             <span>Annuler</span>
           </button>
         </div>
-        <p id="lbl-float-adh-hint" class="text-[10px] font-medium text-slate-300 text-center mt-1 px-1 leading-tight">
-          Sélection multiple possible
-        </p>
+        <p id="lbl-float-adh-hint" class="text-[10px] font-medium text-slate-300 text-center mt-1 px-1 leading-tight">Sélection multiple possible</p>
       </div>
 
       <!-- Règle de mesure + bouton 1 clic « Mes parcelles » -->
       <div id="measure-toolbar" class="absolute top-3 right-3 z-[1000] flex flex-col items-end gap-1.5 pointer-events-auto">
         <div class="bg-slate-900/90 backdrop-blur-md text-white p-1 rounded-xl border border-slate-700/90 shadow-lg flex items-center gap-1">
-          <button id="btn-map-my-parcels" type="button" title="Cadrer la carte sur l'ensemble de mes parcelles déclarées"
-            class="hidden px-2.5 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white items-center gap-1.5 shadow-2xs transition">
+          <button id="btn-map-my-parcels" type="button" title="Cadrer la carte sur l'ensemble de mes parcelles déclarées" class="hidden px-2.5 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-600 hover:bg-emerald-500 text-white items-center gap-1.5 shadow-2xs transition">
             <i class="fa-solid fa-tractor text-[11px]"></i>
             <span>Mes parcelles</span>
           </button>
-          <button id="btn-measure-distance" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 transition">
+          <button id="btn-measure-distance" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 transition">
             <i class="fa-solid fa-ruler-horizontal text-sky-400"></i>
             <span class="hidden sm:inline">Distance</span>
           </button>
-          <button id="btn-measure-area" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 transition">
+          <button id="btn-measure-area" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-1.5 transition">
             <i class="fa-solid fa-draw-polygon text-emerald-400"></i>
             <span class="hidden sm:inline">Surface</span>
           </button>
-          <button id="btn-measure-clear" type="button"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-red-600 hover:text-white flex items-center gap-1 transition">
+          <button id="btn-measure-clear" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:bg-red-600 hover:text-white flex items-center gap-1 transition">
             <i class="fa-solid fa-eraser"></i>
             <span class="hidden sm:inline">Gomme</span>
           </button>
@@ -1168,8 +1155,7 @@
       </div>
 
       <!-- Pastille de chargement carte -->
-      <div id="map-status-pill"
-        class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] bg-slate-900/90 backdrop-blur-sm text-slate-100 px-3.5 py-1.5 rounded-full border border-slate-700 shadow-lg text-xs font-medium flex items-center gap-2 pointer-events-none">
+      <div id="map-status-pill" class="hidden absolute bottom-5 left-1/2 -translate-x-1/2 z-[1000] bg-slate-900/90 backdrop-blur-sm text-slate-100 px-3.5 py-1.5 rounded-full border border-slate-700 shadow-lg text-xs font-medium flex items-center gap-2 pointer-events-none">
         <i id="map-status-pill-icon" class="fa-solid fa-circle-notch fa-spin text-emerald-400 text-xs"></i>
         <span id="map-status-pill-text">Chargement…</span>
       </div>
@@ -1179,10 +1165,8 @@
   <!-- ===================================================================== -->
   <!-- 3. FENÊTRE CONTEXTUELLE D'ACCUEIL GÉNÉRALE (../seeds/)                -->
   <!-- ===================================================================== -->
-  <div id="modal-welcome-portal" role="dialog" aria-modal="true" aria-labelledby="welcome-portal-title"
-    class="hidden fixed inset-0 z-[2300] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto select-text">
+  <div id="modal-welcome-portal" role="dialog" aria-modal="true" aria-labelledby="welcome-portal-title" class="hidden fixed inset-0 z-[2300] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto select-text">
     <div class="w-full max-w-5xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
-      <!-- En-tête Accueil -->
       <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-sky-600 flex items-center justify-center shadow shrink-0">
@@ -1194,25 +1178,19 @@
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
-          <button id="btn-welcome-login-adh" type="button"
-            class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition">
+          <button id="btn-welcome-login-adh" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition">
             <i class="fa-solid fa-tractor text-[11px]"></i><span class="hidden sm:inline">Adhérent</span>
           </button>
-          <button id="btn-welcome-login-adm" type="button"
-            class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition">
+          <button id="btn-welcome-login-adm" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 transition">
             <i class="fa-solid fa-user-shield text-[11px]"></i><span class="hidden sm:inline">Équipe</span>
           </button>
-          <button id="btn-close-welcome-portal" type="button" title="Fermer et revenir au projet courant"
-            class="hidden w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 items-center justify-center transition">
+          <button id="btn-close-welcome-portal" type="button" title="Fermer et revenir au projet courant" class="hidden w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 items-center justify-center transition">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
       </div>
 
-      <!-- Corps en 2 colonnes : Choix du projet à gauche / Compteurs généraux & par projet sur le côté -->
       <div class="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-
-        <!-- Colonne principale (7/12) : Présentation & Menu déroulant des projets -->
         <div class="lg:col-span-7 p-5 space-y-4 text-xs">
           <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5 leading-relaxed text-slate-700">
             <p class="font-extrabold text-slate-900 text-sm flex items-center gap-2">
@@ -1227,19 +1205,16 @@
             </p>
           </div>
 
-          <!-- Filtres Région & Thème -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label for="welcome-filter-region" class="block font-bold text-slate-700 mb-1">Filtrer par Région</label>
-              <select id="welcome-filter-region"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-sky-600">
+              <select id="welcome-filter-region" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-sky-600">
                 <option value="all">Toutes les régions</option>
               </select>
             </div>
             <div>
               <label for="welcome-filter-theme" class="block font-bold text-slate-700 mb-1">Filtrer par Thème</label>
-              <select id="welcome-filter-theme"
-                class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-sky-600">
+              <select id="welcome-filter-theme" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 outline-none focus:border-sky-600">
                 <option value="all">Tous les thèmes</option>
                 <option value="agriculture">🌱 Agriculture — couvert végétal</option>
                 <option value="foret">🌲 Forêt — couvert post-incendie</option>
@@ -1247,62 +1222,48 @@
             </div>
           </div>
 
-          <!-- Menu déroulant officiel de sélection du projet -->
           <div class="space-y-2">
-            <label for="welcome-project-select" class="block font-extrabold text-slate-800 text-xs uppercase tracking-wider">
-              Projet / Secteur à ouvrir
-            </label>
-            <select id="welcome-project-select"
-              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 bg-white font-extrabold text-sm text-slate-900 outline-none focus:border-sky-600 shadow-2xs">
+            <label for="welcome-project-select" class="block font-extrabold text-slate-800 text-xs uppercase tracking-wider">Projet / Secteur à ouvrir</label>
+            <select id="welcome-project-select" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-300 bg-white font-extrabold text-sm text-slate-900 outline-none focus:border-sky-600 shadow-2xs">
               <option value="">Chargement des projets…</option>
             </select>
           </div>
 
-          <!-- Fiche d'aperçu du projet sélectionné -->
           <div id="welcome-selected-project-card" class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2.5">
             <p class="text-slate-400 italic">Sélectionnez un projet dans le menu déroulant ci-dessus.</p>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <!-- Actions réservées Master / Admin -->
             <div id="welcome-admin-actions" class="hidden flex-wrap items-center gap-2">
-              <button id="btn-welcome-new-project" type="button"
-                class="hidden px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs items-center gap-1.5 shadow-2xs transition">
+              <button id="btn-welcome-new-project" type="button" class="hidden px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs items-center gap-1.5 shadow-2xs transition">
                 <i class="fa-solid fa-plus"></i>
                 <span>Nouveau projet</span>
               </button>
               <div id="welcome-all-projects-wrap" class="hidden items-center gap-1">
-                <button id="btn-welcome-all-projects" type="button"
-                  class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-800 text-slate-800 hover:text-white font-bold text-xs flex items-center gap-1.5 transition">
+                <button id="btn-welcome-all-projects" type="button" class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-800 text-slate-800 hover:text-white font-bold text-xs flex items-center gap-1.5 transition">
                   <i class="fa-solid fa-earth-europe text-sky-600"></i>
                   <span>Vue nationale (Master)</span>
                 </button>
-                <button type="button" data-help-topic="master_national_view" title="Information sur le flux de données en vue nationale"
-                  class="info-help-btn">i</button>
+                <button type="button" data-help-topic="master_national_view" title="Information sur l'affichage en points colorés en vue nationale" class="info-help-btn">i</button>
               </div>
             </div>
 
-            <button id="btn-welcome-enter-project" type="button"
-              class="ml-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md flex items-center gap-2 transition">
+            <button id="btn-welcome-enter-project" type="button" class="ml-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-sm shadow-md flex items-center gap-2 transition">
               <i class="fa-solid fa-map-location-dot"></i>
               <span>Ouvrir la carte du projet</span>
             </button>
           </div>
         </div>
 
-        <!-- Colonne latérale (5/12) : Compteur général tous projets + Compteurs par projet -->
         <div class="lg:col-span-5 p-5 bg-slate-50/90 flex flex-col space-y-3.5 text-xs">
           <div class="flex items-center justify-between">
             <h3 class="font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
               <i class="fa-solid fa-chart-simple text-sky-600"></i>
               <span>Surfaces totales CASDAR</span>
             </h3>
-            <span id="welcome-global-projects-count" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold">
-              0 projet
-            </span>
+            <span id="welcome-global-projects-count" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold">0 projet</span>
           </div>
 
-          <!-- Compteur général consolidé (Prospection & Adhésion) -->
           <div class="grid grid-cols-2 gap-2.5">
             <div class="rounded-xl bg-white border border-sky-200 p-3 shadow-2xs">
               <p class="text-[10px] font-extrabold uppercase tracking-wider text-sky-700">Total Prospection</p>
@@ -1321,10 +1282,8 @@
             <span class="text-[10px] text-slate-400">Cliquer pour choisir</span>
           </div>
 
-          <!-- Liste des compteurs par projet -->
           <div id="welcome-per-project-stats" class="flex-1 space-y-2 overflow-y-auto max-h-[300px] pr-0.5"></div>
         </div>
-
       </div>
     </div>
   </div>
@@ -1334,8 +1293,7 @@
   <!-- ===================================================================== -->
 
   <!-- 4.1 MODALE AUTHENTIFICATION SUPABASE (+ CLOUDFLARE TURNSTILE) -->
-  <div id="modal-auth" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title"
-    class="hidden fixed inset-0 z-[2400] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
+  <div id="modal-auth" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" class="hidden fixed inset-0 z-[2400] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
     <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div id="auth-modal-header" class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
@@ -1347,25 +1305,15 @@
             <p id="auth-modal-subtitle" class="text-[11px] text-slate-300">Authentification sécurisée CASDAR Project</p>
           </div>
         </div>
-        <button type="button" data-close-modal="modal-auth"
-          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+        <button type="button" data-close-modal="modal-auth" class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
       <div id="auth-tabs-grid" class="grid grid-cols-3 bg-slate-100 p-1 m-4 mb-0 rounded-xl border border-slate-200 text-xs font-bold">
-        <button id="tab-auth-login" type="button" data-auth-tab="login"
-          class="py-2 rounded-lg bg-white text-slate-900 shadow-2xs transition">
-          Connexion
-        </button>
-        <button id="tab-auth-signup" type="button" data-auth-tab="signup"
-          class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
-          Créer un compte
-        </button>
-        <button id="tab-auth-reset" type="button" data-auth-tab="reset"
-          class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">
-          Mot de passe oublié
-        </button>
+        <button id="tab-auth-login" type="button" data-auth-tab="login" class="py-2 rounded-lg bg-white text-slate-900 shadow-2xs transition">Connexion</button>
+        <button id="tab-auth-signup" type="button" data-auth-tab="signup" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">Créer un compte</button>
+        <button id="tab-auth-reset" type="button" data-auth-tab="reset" class="py-2 rounded-lg text-slate-600 hover:text-slate-900 transition">Mot de passe oublié</button>
       </div>
 
       <form id="form-auth" class="p-5 space-y-3.5 text-xs">
@@ -1373,52 +1321,43 @@
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label for="auth-prenom" class="block font-bold text-slate-700 mb-1">Prénom <span class="text-emerald-600">*</span></label>
-              <input id="auth-prenom" type="text" autocomplete="given-name" placeholder="Jean"
-                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+              <input id="auth-prenom" type="text" autocomplete="given-name" placeholder="Jean" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
             </div>
             <div>
               <label for="auth-nom" class="block font-bold text-slate-700 mb-1">Nom <span class="text-emerald-600">*</span></label>
-              <input id="auth-nom" type="text" autocomplete="family-name" placeholder="Dupont"
-                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+              <input id="auth-nom" type="text" autocomplete="family-name" placeholder="Dupont" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label for="auth-telephone" class="block font-bold text-slate-700 mb-1">Téléphone <span class="text-emerald-600">*</span></label>
-              <input id="auth-telephone" type="tel" autocomplete="tel" placeholder="06 12 34 56 78"
-                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+              <input id="auth-telephone" type="tel" autocomplete="tel" placeholder="06 12 34 56 78" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
             </div>
             <div class="relative">
               <label for="auth-commune" class="block font-bold text-slate-700 mb-1">Commune <span class="text-emerald-600">*</span></label>
-              <input id="auth-commune" type="text" autocomplete="off" placeholder="Nom ou code postal…"
-                class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+              <input id="auth-commune" type="text" autocomplete="off" placeholder="Nom ou code postal…" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
               <input id="auth-commune-insee" type="hidden" value="" />
-              <ul id="auth-commune-suggestions"
-                class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto shadow-lg text-xs"></ul>
+              <ul id="auth-commune-suggestions" class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto shadow-lg text-xs"></ul>
             </div>
           </div>
 
           <div>
             <label for="auth-exploitation" class="block font-bold text-slate-700 mb-1">Exploitation / Structure / Mairie</label>
-            <input id="auth-exploitation" type="text" autocomplete="organization" placeholder="EARL, Groupement forestier, Mairie… (facultatif)"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="auth-exploitation" type="text" autocomplete="organization" placeholder="EARL, Groupement forestier, Mairie… (facultatif)" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
         </div>
 
         <div>
           <label for="auth-email" class="block font-bold text-slate-700 mb-1">E-mail <span class="text-emerald-600">*</span></label>
-          <input id="auth-email" type="email" required autocomplete="email" placeholder="prenom.nom@exemple.fr"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
+          <input id="auth-email" type="email" required autocomplete="email" placeholder="prenom.nom@exemple.fr" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
         </div>
 
         <div id="auth-password-group">
           <label for="auth-password" class="block font-bold text-slate-700 mb-1">Mot de passe <span class="text-emerald-600">*</span></label>
           <div class="relative">
-            <input id="auth-password" type="password" minlength="6" autocomplete="current-password" placeholder="••••••••"
-              class="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
-            <button id="btn-toggle-password" type="button" title="Afficher / masquer le mot de passe"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+            <input id="auth-password" type="password" minlength="6" autocomplete="current-password" placeholder="••••••••" class="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
+            <button id="btn-toggle-password" type="button" title="Afficher / masquer le mot de passe" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
               <i class="fa-solid fa-eye"></i>
             </button>
           </div>
@@ -1426,15 +1365,12 @@
 
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex flex-col items-center justify-center min-h-[74px]">
           <div id="turnstile-container"></div>
-          <p id="turnstile-status-msg" class="text-[11px] text-slate-500 text-center mt-1">
-            Vérification anti-robot Cloudflare Turnstile
-          </p>
+          <p id="turnstile-status-msg" class="text-[11px] text-slate-500 text-center mt-1">Vérification anti-robot Cloudflare Turnstile</p>
         </div>
 
         <div id="auth-feedback" class="hidden rounded-lg p-2.5 text-xs font-medium"></div>
 
-        <button id="btn-auth-submit" type="submit"
-          class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition">
+        <button id="btn-auth-submit" type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition">
           <i class="fa-solid fa-right-to-bracket"></i>
           <span id="btn-auth-submit-label">Se connecter</span>
         </button>
@@ -1443,8 +1379,7 @@
   </div>
 
   <!-- 4.2 MODALE FORMULAIRE DE DEMANDE D'ADHÉSION -->
-  <div id="modal-adhesion" role="dialog" aria-modal="true" aria-labelledby="adhesion-modal-title"
-    class="hidden fixed inset-0 z-[2000] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
+  <div id="modal-adhesion" role="dialog" aria-modal="true" aria-labelledby="adhesion-modal-title" class="hidden fixed inset-0 z-[2000] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
     <div class="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="bg-gradient-to-r from-emerald-700 to-emerald-600 text-white px-5 py-4 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
@@ -1456,8 +1391,7 @@
             <p id="adhesion-modal-project-name" class="text-[11px] text-emerald-100">CASDAR Project</p>
           </div>
         </div>
-        <button type="button" data-close-modal="modal-adhesion"
-          class="w-8 h-8 rounded-lg text-emerald-100 hover:text-white hover:bg-white/15 flex items-center justify-center transition">
+        <button type="button" data-close-modal="modal-adhesion" class="w-8 h-8 rounded-lg text-emerald-100 hover:text-white hover:bg-white/15 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
@@ -1469,9 +1403,7 @@
               <i class="fa-solid fa-layer-group text-emerald-600"></i>
               <span>Récapitulatif parcellaire</span>
             </span>
-            <span id="adh-modal-total-ha" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold text-xs">
-              0,00 ha
-            </span>
+            <span id="adh-modal-total-ha" class="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold text-xs">0,00 ha</span>
           </div>
           <div class="text-[11px] text-emerald-900">
             <span class="font-semibold">Commune(s) :</span>
@@ -1486,26 +1418,22 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="adh-form-prenom" class="block font-bold text-slate-700 mb-1">Prénom <span class="text-emerald-600">*</span></label>
-            <input id="adh-form-prenom" type="text" required placeholder="Prénom"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="adh-form-prenom" type="text" required placeholder="Prénom" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
           <div>
             <label for="adh-form-nom" class="block font-bold text-slate-700 mb-1">Nom <span class="text-emerald-600">*</span></label>
-            <input id="adh-form-nom" type="text" required placeholder="Nom"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="adh-form-nom" type="text" required placeholder="Nom" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="adh-form-exploitation" class="block font-bold text-slate-700 mb-1">Exploitation / Structure</label>
-            <input id="adh-form-exploitation" type="text" placeholder="EARL, Groupement forestier, Mairie…"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="adh-form-exploitation" type="text" placeholder="EARL, Groupement forestier, Mairie…" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
           <div>
             <label for="adh-form-phone" class="block font-bold text-slate-700 mb-1">Téléphone <span class="text-emerald-600">*</span></label>
-            <input id="adh-form-phone" type="tel" required placeholder="06 00 00 00 00"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="adh-form-phone" type="tel" required placeholder="06 00 00 00 00" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
         </div>
 
@@ -1514,35 +1442,30 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="sm:col-span-2">
             <label for="adh-form-email" class="block font-bold text-slate-700 mb-1">E-mail <span class="text-emerald-600">*</span></label>
-            <input id="adh-form-email" type="email" required placeholder="contact@exemple.fr"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
+            <input id="adh-form-email" type="email" required placeholder="contact@exemple.fr" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none" />
           </div>
           <div>
             <label for="adh-form-date" class="block font-bold text-slate-700 mb-1">Date (jj/mm/aa)</label>
-            <input id="adh-form-date" type="text" readonly tabindex="-1"
-              class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-600 font-mono cursor-not-allowed outline-none" />
+            <input id="adh-form-date" type="text" readonly tabindex="-1" class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-600 font-mono cursor-not-allowed outline-none" />
           </div>
         </div>
 
         <div>
           <div class="flex items-center justify-between mb-1">
             <label id="lbl-adh-form-culture" for="adh-form-culture" class="font-bold text-slate-700">Culture / Peuplement (Format normalisé)</label>
-            <button id="btn-adh-detect-rpg" type="button"
-              class="text-[11px] font-semibold text-teal-700 hover:text-teal-600 flex items-center gap-1">
+            <button id="btn-adh-detect-rpg" type="button" class="text-[11px] font-semibold text-teal-700 hover:text-teal-600 flex items-center gap-1">
               <i class="fa-solid fa-wand-magic-sparkles text-[10px]"></i>
               <span id="lbl-adh-detect-btn">Détecter via IGN</span>
             </button>
           </div>
-          <select id="adh-form-culture"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none">
+          <select id="adh-form-culture" class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none">
             <option value="">— Choisir une culture ou un peuplement (indicatif) —</option>
           </select>
         </div>
 
         <div>
           <label for="adh-form-note" class="block font-bold text-slate-700 mb-1">Note / Informations complémentaires</label>
-          <textarea id="adh-form-note" rows="3" placeholder="Accès piste ou parcelle, état du terrain, présence d'obstacles…"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none resize-y"></textarea>
+          <textarea id="adh-form-note" rows="3" placeholder="Accès piste ou parcelle, état du terrain, présence d'obstacles…" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-600 outline-none resize-y"></textarea>
         </div>
 
         <p class="rounded-lg bg-slate-100 border border-slate-200 p-2.5 text-[11px] text-slate-600 leading-snug">
@@ -1551,12 +1474,8 @@
         </p>
 
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-          <button type="button" data-close-modal="modal-adhesion"
-            class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">
-            Annuler
-          </button>
-          <button id="btn-adh-submit" type="submit"
-            class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm flex items-center gap-2 transition">
+          <button type="button" data-close-modal="modal-adhesion" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">Annuler</button>
+          <button id="btn-adh-submit" type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm flex items-center gap-2 transition">
             <i class="fa-solid fa-check"></i>
             <span>Envoyer ma demande d'adhésion</span>
           </button>
@@ -1565,9 +1484,8 @@
     </div>
   </div>
 
-  <!-- 4.3 MODALE FICHE ÎLOT (AVEC BOUTON CIBLE GOOGLE MAPS & SANS HISTORIQUE) -->
-  <div id="modal-ilot" role="dialog" aria-modal="true" aria-labelledby="ilot-modal-title"
-    class="hidden fixed inset-0 z-[2000] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
+  <!-- 4.3 MODALE FICHE ÎLOT (AVEC BOUTON CIBLE GOOGLE MAPS & VÉRIFIER NOTAM DRONE) -->
+  <div id="modal-ilot" role="dialog" aria-modal="true" aria-labelledby="ilot-modal-title" class="hidden fixed inset-0 z-[2000] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
     <div class="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -1578,15 +1496,11 @@
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <!-- Bouton permanent Google Maps (logo cible) -->
-          <a id="btn-ilot-gmaps-target" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer"
-            title="Ouvrir la position GPS de cette parcelle dans Google Maps"
-            class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 border border-slate-700 text-sky-300 hover:text-white text-[11px] font-bold flex items-center gap-1.5 transition">
+          <a id="btn-ilot-gmaps-target" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" title="Ouvrir la position GPS de cette parcelle dans Google Maps" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-600 border border-slate-700 text-sky-300 hover:text-white text-[11px] font-bold flex items-center gap-1.5 transition">
             <i class="fa-solid fa-location-crosshairs"></i>
             <span class="hidden sm:inline">Google Maps</span>
           </a>
-          <button type="button" data-close-modal="modal-ilot"
-            class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+          <button type="button" data-close-modal="modal-ilot" class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
@@ -1600,20 +1514,17 @@
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div class="sm:col-span-5">
             <label for="ilot-name" class="block font-bold text-slate-700 mb-1">Nom de l'îlot <span class="text-emerald-600">*</span></label>
-            <input id="ilot-name" type="text" required placeholder="Nom ou identifiant de l'îlot"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none font-semibold" />
+            <input id="ilot-name" type="text" required placeholder="Nom ou identifiant de l'îlot" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none font-semibold" />
           </div>
 
           <div class="sm:col-span-3">
             <label for="ilot-date" class="block font-bold text-slate-700 mb-1">Date (jj/mm/aa)</label>
-            <input id="ilot-date" type="text" maxlength="8" placeholder="jj/mm/aa"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 font-mono outline-none" />
+            <input id="ilot-date" type="text" maxlength="8" placeholder="jj/mm/aa" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 font-mono outline-none" />
           </div>
 
           <div class="sm:col-span-4">
             <label for="ilot-status" class="block font-bold text-slate-700 mb-1">Statut <span class="text-emerald-600">*</span></label>
-            <select id="ilot-status" required
-              class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:border-slate-800 font-semibold outline-none">
+            <select id="ilot-status" required class="w-full px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:border-slate-800 font-semibold outline-none">
               <optgroup label="Prospection">
                 <option value="a_verifier">À vérifier</option>
                 <option value="valide">Validée</option>
@@ -1632,23 +1543,19 @@
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div class="sm:col-span-4">
             <label for="ilot-commune" class="block font-bold text-slate-700 mb-1">Commune</label>
-            <input id="ilot-commune" type="text" placeholder="Commune"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
+            <input id="ilot-commune" type="text" placeholder="Commune" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
           </div>
 
           <div class="sm:col-span-5">
             <label for="ilot-cadastre-ref" class="block font-bold text-slate-700 mb-1">Réf. Cadastrale / Îlot / Massif</label>
-            <input id="ilot-cadastre-ref" type="text" placeholder="Vide en tracé manuel"
-              class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 font-mono outline-none" />
+            <input id="ilot-cadastre-ref" type="text" placeholder="Vide en tracé manuel" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 font-mono outline-none" />
           </div>
 
           <div class="sm:col-span-3">
             <label for="ilot-surface-ha" class="block font-bold text-slate-700 mb-1">Surface (ha)</label>
             <div class="flex items-center">
-              <input id="ilot-surface-ha" type="text" readonly placeholder="0.00"
-                class="w-full px-3 py-2 rounded-l-lg border border-slate-300 bg-slate-50 font-extrabold text-slate-800 outline-none" />
-              <button id="btn-ilot-recalc-area" type="button" title="Recalculer la surface géodésique depuis le polygone"
-                class="px-2.5 py-2 rounded-r-lg border border-l-0 border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
+              <input id="ilot-surface-ha" type="text" readonly placeholder="0.00" class="w-full px-3 py-2 rounded-l-lg border border-slate-300 bg-slate-50 font-extrabold text-slate-800 outline-none" />
+              <button id="btn-ilot-recalc-area" type="button" title="Recalculer la surface géodésique depuis le polygone" class="px-2.5 py-2 rounded-r-lg border border-l-0 border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-600 transition">
                 <i class="fa-solid fa-calculator"></i>
               </button>
             </div>
@@ -1658,13 +1565,10 @@
         <div>
           <label id="lbl-ilot-culture" for="ilot-culture" class="block font-bold text-slate-700 mb-1">Culture RPG / Peuplement forestier</label>
           <div class="flex items-center gap-2">
-            <select id="ilot-culture"
-              class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white focus:border-slate-800 outline-none">
+            <select id="ilot-culture" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white focus:border-slate-800 outline-none">
               <option value="">— Choisir une culture ou un peuplement (indicatif) —</option>
             </select>
-            <button id="btn-ilot-associer-rpg" type="button"
-              title="Détecter la culture RPG ou le peuplement BD Forêt® v2 majoritaire sur la surface"
-              class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold flex items-center gap-1.5 shrink-0 transition">
+            <button id="btn-ilot-associer-rpg" type="button" title="Détecter la culture RPG ou le peuplement BD Forêt® v2 majoritaire sur la surface" class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold flex items-center gap-1.5 shrink-0 transition">
               <i id="icon-ilot-associer" class="fa-solid fa-wheat-awn"></i>
               <span id="lbl-ilot-associer">Associer IGN</span>
             </button>
@@ -1682,8 +1586,7 @@
             <label for="ilot-admin-member-select" class="block text-[11px] font-bold text-emerald-900 mb-1">
               <i class="fa-solid fa-link mr-1"></i>Associer à un compte Adhérent inscrit :
             </label>
-            <select id="ilot-admin-member-select"
-              class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-semibold text-slate-800 outline-none">
+            <select id="ilot-admin-member-select" class="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-semibold text-slate-800 outline-none">
               <option value="">— Choisir un adhérent inscrit ou saisir ses coordonnées ci-dessous —</option>
             </select>
             <input id="ilot-linked-user-id" type="hidden" value="" />
@@ -1692,38 +1595,39 @@
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label for="ilot-app-prenom" class="block text-[11px] font-bold text-slate-700 mb-0.5">Prénom</label>
-              <input id="ilot-app-prenom" type="text" placeholder="Prénom"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
+              <input id="ilot-app-prenom" type="text" placeholder="Prénom" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
             </div>
             <div>
               <label for="ilot-app-nom" class="block text-[11px] font-bold text-slate-700 mb-0.5">Nom</label>
-              <input id="ilot-app-nom" type="text" placeholder="Nom"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
+              <input id="ilot-app-nom" type="text" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
             </div>
             <div>
               <label for="ilot-app-exploitation" class="block text-[11px] font-bold text-slate-700 mb-0.5">Exploitation / Structure</label>
-              <input id="ilot-app-exploitation" type="text" placeholder="EARL, Mairie, GF…"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
+              <input id="ilot-app-exploitation" type="text" placeholder="EARL, Mairie, GF…" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
             </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label for="ilot-app-phone" class="block text-[11px] font-bold text-slate-700 mb-0.5">Téléphone</label>
-              <input id="ilot-app-phone" type="tel" placeholder="06 00 00 00 00"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
+              <input id="ilot-app-phone" type="tel" placeholder="06 00 00 00 00" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
             </div>
             <div>
               <label for="ilot-app-email" class="block text-[11px] font-bold text-slate-700 mb-0.5">E-mail (sert aussi à relier le compte)</label>
-              <input id="ilot-app-email" type="email" placeholder="contact@exemple.fr"
-                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
+              <input id="ilot-app-email" type="email" placeholder="contact@exemple.fr" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" />
             </div>
           </div>
         </fieldset>
 
-        <!-- Check-list terrain & drone (Agriculture & Forêt) -->
+        <!-- Check-list terrain & drone + Bouton Vérifier NOTAM Drone -->
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Check-list terrain &amp; drone</span>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Check-list terrain &amp; drone</span>
+            <button id="btn-ilot-check-notam" type="button" class="hidden px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold items-center gap-1.5 shadow-2xs transition">
+              <i class="fa-solid fa-tower-broadcast text-[10px]"></i>
+              <span>Vérifier NOTAM Drone</span>
+            </button>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:border-emerald-400 transition">
               <input id="ilot-chk-acces" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
@@ -1745,8 +1649,7 @@
 
         <div>
           <label for="ilot-note" class="block font-bold text-slate-700 mb-1">Note sur l'îlot <span class="font-normal text-slate-400">(notifie la messagerie interne sans modifier le statut)</span></label>
-          <textarea id="ilot-note" rows="2" placeholder="Observations terrain, intensité du brûlis, lignes électriques, contraintes UAS…"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none resize-y"></textarea>
+          <textarea id="ilot-note" rows="2" placeholder="Observations terrain, intensité du brûlis, lignes électriques, contraintes UAS…" class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none resize-y"></textarea>
         </div>
 
         <!-- Fil de messagerie interne rattaché à cet îlot -->
@@ -1760,10 +1663,8 @@
           </div>
           <div id="ilot-messages-list" class="max-h-36 overflow-y-auto space-y-1.5 pr-1"></div>
           <div class="flex items-center gap-1.5 pt-1">
-            <input id="ilot-quick-msg-input" type="text" placeholder="Écrire un message à propos de cet îlot…"
-              class="flex-1 px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs outline-none focus:border-sky-600" />
-            <button id="btn-ilot-quick-msg-send" type="button"
-              class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1 shrink-0 transition">
+            <input id="ilot-quick-msg-input" type="text" placeholder="Écrire un message à propos de cet îlot…" class="flex-1 px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs outline-none focus:border-sky-600" />
+            <button id="btn-ilot-quick-msg-send" type="button" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1 shrink-0 transition">
               <i class="fa-solid fa-paper-plane text-[10px]"></i>
               <span>Envoyer</span>
             </button>
@@ -1773,51 +1674,40 @@
         <!-- Barre d'actions Fiche Îlot -->
         <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btn-ilot-trash" type="button"
-              class="px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-700 hover:text-white font-semibold flex items-center gap-1.5 transition">
+            <button id="btn-ilot-trash" type="button" class="px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-700 hover:text-white font-semibold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-trash-can"></i>
               <span>Corbeille</span>
             </button>
 
-            <button id="btn-ilot-restore" type="button"
-              class="hidden px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 transition">
+            <button id="btn-ilot-restore" type="button" class="hidden px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-trash-arrow-up"></i>
               <span>Restaurer</span>
             </button>
 
-            <button id="btn-ilot-hard-delete" type="button"
-              class="hidden px-3 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-white font-semibold flex items-center gap-1.5 transition">
+            <button id="btn-ilot-hard-delete" type="button" class="hidden px-3 py-2 rounded-xl bg-red-700 hover:bg-red-600 text-white font-semibold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-skull-crossbones"></i>
               <span>Supprimer définitivement</span>
             </button>
 
-            <button id="btn-ilot-edit-limits" type="button"
-              class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold flex items-center gap-1.5 transition">
+            <button id="btn-ilot-edit-limits" type="button" class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-vector-square text-amber-600"></i>
               <span>Modifier limites</span>
             </button>
 
-            <button id="btn-ilot-cutout-split" type="button"
-              title="Tracer un polygone à soustraire de cet îlot pour l'enregistrer comme nouvel îlot indépendant"
-              class="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white font-semibold flex items-center gap-1.5 transition">
+            <button id="btn-ilot-cutout-split" type="button" title="Tracer un polygone à soustraire de cet îlot pour l'enregistrer comme nouvel îlot indépendant" class="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white font-semibold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-scissors"></i>
               <span>Découper en nouvel îlot</span>
             </button>
 
-            <button id="btn-ilot-confirm-email" type="button"
-              class="hidden px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold flex items-center gap-1.5 shadow-2xs transition">
+            <button id="btn-ilot-confirm-email" type="button" class="hidden px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold flex items-center gap-1.5 shadow-2xs transition">
               <i class="fa-solid fa-envelope-circle-check"></i>
               <span>Confirmer par e-mail à l'adhérent</span>
             </button>
           </div>
 
           <div class="flex items-center gap-2 ml-auto">
-            <button id="btn-ilot-cancel" type="button" data-close-modal="modal-ilot"
-              class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">
-              Fermer
-            </button>
-            <button id="btn-ilot-save" type="submit"
-              class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold shadow-sm flex items-center gap-1.5 transition">
+            <button id="btn-ilot-cancel" type="button" data-close-modal="modal-ilot" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">Fermer</button>
+            <button id="btn-ilot-save" type="submit" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold shadow-sm flex items-center gap-1.5 transition">
               <i class="fa-solid fa-floppy-disk"></i>
               <span>Enregistrer</span>
             </button>
@@ -1828,8 +1718,7 @@
   </div>
 
   <!-- 4.4 MODALE ADMIN : IMPORTATEUR PAR COMMUNE (RPG AGRICULTURE & BD FORÊT / ZONE BRÛLÉE) -->
-  <div id="modal-rpg-import" role="dialog" aria-modal="true" aria-labelledby="rpg-import-modal-title"
-    class="hidden fixed inset-0 z-[2100] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
+  <div id="modal-rpg-import" role="dialog" aria-modal="true" aria-labelledby="rpg-import-modal-title" class="hidden fixed inset-0 z-[2100] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
     <div class="w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[90vh]">
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
@@ -1841,8 +1730,7 @@
             <p id="rpg-import-modal-subtitle" class="text-[11px] text-slate-400">Sans écrasement des îlots existants · Annulation en 1 clic</p>
           </div>
         </div>
-        <button type="button" data-close-modal="modal-rpg-import"
-          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+        <button type="button" data-close-modal="modal-rpg-import" class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
@@ -1854,20 +1742,17 @@
             <p id="rpg-last-import-info" class="text-[11px] text-amber-800">Aucun lot récent mémorisé sur ce poste.</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btn-rpg-normalize-db" type="button"
-              class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold flex items-center gap-1.5 transition">
+            <button id="btn-rpg-normalize-db" type="button" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 font-bold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-wand-magic-sparkles text-amber-600"></i>
               <span>Normaliser les libellés</span>
             </button>
-            <button id="btn-rpg-undo-last" type="button" disabled
-              class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold flex items-center gap-1.5 transition">
+            <button id="btn-rpg-undo-last" type="button" disabled class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:pointer-events-none text-white font-bold flex items-center gap-1.5 transition">
               <i class="fa-solid fa-rotate-left"></i>
               <span>Annuler le dernier import</span>
             </button>
           </div>
         </div>
 
-        <!-- Mode de source (bascule auto selon le thème Agriculture = RPG vs Forêt = BD Forêt v2 / Forêts publiques × Feu) -->
         <div id="imp-foret-mode-box" class="hidden rounded-xl bg-orange-50 border border-orange-200 p-3 space-y-2">
           <div class="flex items-center justify-between">
             <span class="font-extrabold text-orange-950 flex items-center gap-1.5">
@@ -1892,27 +1777,19 @@
           </div>
         </div>
 
-        <!-- Étape 1 : Communes -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <span class="font-extrabold uppercase tracking-wider text-slate-700">1. Commune(s) cible(s)</span>
             <button id="btn-rpg-imp-clear-communes" type="button" class="text-[11px] font-semibold text-slate-500 hover:text-red-600">Vider</button>
           </div>
           <div class="flex flex-wrap gap-2">
-            <input id="rpg-imp-commune-input" type="text" autocomplete="off"
-              placeholder="Nom, code postal ou INSEE (ex : Carbonne, Saumos, Le Porge, Arles…)"
-              class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-300 focus:border-sky-600 outline-none" />
-            <button id="btn-rpg-imp-search-commune" type="button"
-              class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition">
-              Rechercher
-            </button>
+            <input id="rpg-imp-commune-input" type="text" autocomplete="off" placeholder="Nom ou code postal (ex : Carbonne, 31390, Saumos, Arles…)" class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border border-slate-300 focus:border-sky-600 outline-none" />
+            <button id="btn-rpg-imp-search-commune" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold transition">Rechercher</button>
           </div>
           <div id="rpg-imp-commune-results" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-bold text-slate-700">Cliquez pour ajouter :</span>
-              <button id="btn-rpg-imp-add-all" type="button" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold">
-                + Tout ajouter
-              </button>
+              <button id="btn-rpg-imp-add-all" type="button" class="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold">+ Tout ajouter</button>
             </div>
             <div id="rpg-imp-commune-results-list" class="flex flex-wrap gap-1.5"></div>
           </div>
@@ -1921,7 +1798,6 @@
           </div>
         </div>
 
-        <!-- Étape 2 : Groupes RPG (affiché en mode Agriculture) -->
         <div id="imp-rpg-groups-section" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-extrabold uppercase tracking-wider text-slate-700">2. Groupes de cultures RPG à retenir</span>
@@ -1935,12 +1811,10 @@
           <div id="rpg-imp-groups-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-1"></div>
           <div>
             <label for="rpg-imp-custom-codes" class="block font-bold text-slate-600 mb-1">Codes PAC précis à 3 lettres (facultatif, séparés par virgules) :</label>
-            <input id="rpg-imp-custom-codes" type="text" placeholder="Ex : BTH, ORP, TRN, SOJ, RIZ"
-              class="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono uppercase outline-none focus:border-sky-600" />
+            <input id="rpg-imp-custom-codes" type="text" placeholder="Ex : BTH, ORP, TRN, SOJ, RIZ" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono uppercase outline-none focus:border-sky-600" />
           </div>
         </div>
 
-        <!-- Étape 3 : Options -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
           <div>
             <label for="rpg-imp-status" class="block font-bold text-slate-700 mb-1">Statut initial de prospection</label>
@@ -1967,18 +1841,13 @@
       </div>
 
       <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <button type="button" data-close-modal="modal-rpg-import"
-          class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700">
-          Fermer
-        </button>
+        <button type="button" data-close-modal="modal-rpg-import" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700">Fermer</button>
         <div class="flex flex-wrap items-center gap-2">
-          <button id="btn-rpg-imp-preview" type="button"
-            class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition">
+          <button id="btn-rpg-imp-preview" type="button" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 transition">
             <i class="fa-solid fa-magnifying-glass-chart text-sky-400"></i>
             <span>1. Prévisualiser l'extraction IGN</span>
           </button>
-          <button id="btn-rpg-imp-commit" type="button" disabled
-            class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition">
+          <button id="btn-rpg-imp-commit" type="button" disabled class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition">
             <i class="fa-solid fa-cloud-arrow-up"></i>
             <span>2. Importer dans le projet actif</span>
           </button>
@@ -1988,8 +1857,7 @@
   </div>
 
   <!-- 4.5 MODALE LÉGENDES (RPG 28 GROUPES / ESSENCES BD FORÊT V2 / SÉVÉRITÉ INCENDIE) -->
-  <div id="modal-rpg-legend" role="dialog" aria-modal="true" aria-labelledby="rpg-legend-title"
-    class="hidden fixed inset-0 z-[2100] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 select-text">
+  <div id="modal-rpg-legend" role="dialog" aria-modal="true" aria-labelledby="rpg-legend-title" class="hidden fixed inset-0 z-[2100] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 select-text">
     <div class="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
@@ -1999,113 +1867,44 @@
             <p id="rpg-legend-subtitle" class="text-[11px] text-slate-400">Référentiel cartographique</p>
           </div>
         </div>
-        <button type="button" data-close-modal="modal-rpg-legend"
-          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+        <button type="button" data-close-modal="modal-rpg-legend" class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
 
       <div class="p-3 border-b border-slate-200 bg-slate-50 shrink-0">
-        <input id="rpg-legend-filter" type="text" placeholder="Rechercher un libellé ou un code…"
-          class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs outline-none focus:border-sky-600" />
+        <input id="rpg-legend-filter" type="text" placeholder="Rechercher un libellé ou un code…" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs outline-none focus:border-sky-600" />
       </div>
 
       <div id="rpg-legend-list" class="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
 
       <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end shrink-0">
-        <button type="button" data-close-modal="modal-rpg-legend"
-          class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition">
-          Fermer
-        </button>
+        <button type="button" data-close-modal="modal-rpg-legend" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition">Fermer</button>
       </div>
     </div>
   </div>
 
-  <!-- 4.6 MODALE CONFIGURATION SUPABASE DE SECOURS -->
-  <div id="modal-supabase-config" role="dialog" aria-modal="true" aria-labelledby="cfg-modal-title"
-    class="hidden fixed inset-0 z-[2400] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 select-text">
-    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-      <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <i class="fa-solid fa-key text-amber-400 text-sm"></i>
-          <h3 id="cfg-modal-title" class="text-sm font-extrabold">Configuration Supabase de secours</h3>
-        </div>
-        <button type="button" data-close-modal="modal-supabase-config"
-          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
-      </div>
-
-      <form id="form-supabase-config" class="p-5 space-y-3.5 text-xs">
-        <p class="text-[11px] text-slate-600 leading-snug">
-          Surcharge locale enregistrée dans ce navigateur uniquement (<code class="bg-slate-100 px-1 rounded">localStorage</code>). Utilisez uniquement les clés <strong>publiques</strong>.
-        </p>
-
-        <div>
-          <label for="cfg-supabase-url" class="block font-bold text-slate-700 mb-1">URL du projet Supabase</label>
-          <input id="cfg-supabase-url" type="url" placeholder="https://xxxxxxxxxxxx.supabase.co"
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-800 outline-none" />
-        </div>
-
-        <div>
-          <label for="cfg-supabase-anon-key" class="block font-bold text-slate-700 mb-1">Clé publique Supabase (anon)</label>
-          <textarea id="cfg-supabase-anon-key" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-[11px] focus:border-slate-800 outline-none resize-none"></textarea>
-        </div>
-
-        <div>
-          <label for="cfg-turnstile-site-key" class="block font-bold text-slate-700 mb-1">Site Key Cloudflare Turnstile (publique)</label>
-          <input id="cfg-turnstile-site-key" type="text" placeholder="0x4AAAAAAA..."
-            class="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono text-xs focus:border-slate-800 outline-none" />
-        </div>
-
-        <div class="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-          <button id="btn-cfg-reset" type="button"
-            class="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold transition">
-            Valeurs par défaut
-          </button>
-          <div class="flex items-center gap-2">
-            <button type="button" data-close-modal="modal-supabase-config"
-              class="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">
-              Annuler
-            </button>
-            <button id="btn-cfg-save" type="submit"
-              class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition">
-              Enregistrer
-            </button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- 4.7 MODALE D'AIDE CONTEXTUELLE (ICÔNES ⓘ : QGIS GEOJSON / TUILES XYZ GITHUB / COPERNICUS) -->
-  <div id="modal-info-help" role="dialog" aria-modal="true" aria-labelledby="info-help-title"
-    class="hidden fixed inset-0 z-[2500] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
+  <!-- 4.6 MODALE D'AIDE CONTEXTUELLE (ICÔNES ⓘ : QGIS / TUILES XYZ / COPERNICUS / NOTAM) -->
+  <div id="modal-info-help" role="dialog" aria-modal="true" aria-labelledby="info-help-title" class="hidden fixed inset-0 z-[2500] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text">
     <div class="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[88vh]">
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
           <span class="w-8 h-8 rounded-xl bg-sky-600 text-white flex items-center justify-center font-extrabold text-sm">i</span>
           <h3 id="info-help-title" class="text-sm font-extrabold">Guide &amp; Paramètres</h3>
         </div>
-        <button type="button" data-close-modal="modal-info-help"
-          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+        <button type="button" data-close-modal="modal-info-help" class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
       <div id="info-help-body" class="p-5 overflow-y-auto space-y-3 text-xs text-slate-700 leading-relaxed"></div>
       <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex justify-end shrink-0">
-        <button type="button" data-close-modal="modal-info-help"
-          class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
-          J'ai compris
-        </button>
+        <button type="button" data-close-modal="modal-info-help" class="px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">J'ai compris</button>
       </div>
     </div>
   </div>
 
-  <!-- 4.8 MODALE CONFIRMATION GÉNÉRIQUE -->
-  <div id="modal-confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title"
-    class="hidden fixed inset-0 z-[2600] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 select-text">
+  <!-- 4.7 MODALE CONFIRMATION GÉNÉRIQUE -->
+  <div id="modal-confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" class="hidden fixed inset-0 z-[2600] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 select-text">
     <div class="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden p-5 space-y-4">
       <div class="flex items-start gap-3">
         <div id="confirm-modal-icon-box" class="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
@@ -2113,34 +1912,25 @@
         </div>
         <div class="space-y-1 min-w-0">
           <h3 id="confirm-modal-title" class="text-sm font-extrabold text-slate-900">Confirmation</h3>
-          <p id="confirm-modal-message" class="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
-            Confirmez-vous cette opération ?
-          </p>
+          <p id="confirm-modal-message" class="text-xs text-slate-600 leading-relaxed whitespace-pre-line">Confirmez-vous cette opération ?</p>
         </div>
       </div>
 
       <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-        <button id="btn-confirm-cancel" type="button"
-          class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">
-          Annuler
-        </button>
-        <button id="btn-confirm-ok" type="button"
-          class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white transition">
-          Confirmer
-        </button>
+        <button id="btn-confirm-cancel" type="button" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition">Annuler</button>
+        <button id="btn-confirm-ok" type="button" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white transition">Confirmer</button>
       </div>
     </div>
   </div>
 
-  <!-- Point d'ancrage des modales injectées (Éditeur Projets, Assistant Feu, Synthèse, QGIS, Profil, Messagerie) -->
+  <!-- Point d'ancrage des modales injectées (Éditeur Projets, Assistant Feu, Synthèse, QGIS, Profil, Messagerie, NOTAM) -->
   <div id="dynamic-modals-root"></div>
 
   <!-- Notifications Toast -->
-  <div id="toast-container" aria-live="polite"
-    class="fixed bottom-4 right-4 z-[3000] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+  <div id="toast-container" aria-live="polite" class="fixed bottom-4 right-4 z-[3000] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
 
   <!-- ===================================================================== -->
-  <!-- 5. MODULES JAVASCRIPT DE L'APPLICATION (js/01 à js/05)                -->
+  <!-- 5. MODULES JAVASCRIPT DE L'APPLICATION (js/01 à js/06)                -->
   <!-- ===================================================================== -->
   <script src="./js/01-config-projects.js"></script>
   <script src="./js/02-map-layers.js"></script>
