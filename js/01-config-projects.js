@@ -1,7 +1,7 @@
 // =========================================================================
 // CASDAR PROJECT — MODULE 01 : CONFIGURATION SÉCURISÉE, RÉFÉRENTIELS (PAC &
-// BD FORÊT), CACHE CODES POSTAUX, ÉTAT GLOBAL, UTILITAIRES, PURGE NOTAM
-// EXPIRÉS, GUIDES (ⓘ) & PORTAIL MULTI-PROJETS
+// BD FORÊT), CACHE CODES POSTAUX, ÉTAT GLOBAL, PRÉFÉRENCES ZONES ROUGES,
+// PURGE NOTAM EXPIRÉS, GUIDES (ⓘ) & PORTAIL MULTI-PROJETS
 // =========================================================================
 
 const SUPABASE_URL = 'https://tbhbchusqkygbrzwjiog.supabase.co';
@@ -15,11 +15,11 @@ const PARCEL_ID_REGEX = /^[A-Za-z0-9_.:-]{1,128}$/;
 const PROJECT_SLUG_REGEX = /^[a-z0-9-]{1,64}$/;
 
 // Plafonds de sécurité sur la taille des fichiers importés côté navigateur (A11)
-const MAX_IMPORT_JSON_BYTES = 25 * 1024 * 1024; // 25 Mo max pour un GeoJSON / JSON
-const MAX_IMPORT_ZIP_BYTES = 30 * 1024 * 1024;  // 30 Mo max pour une archive ZIP Copernicus
-const MAX_ZIP_UNCOMPRESSED_BYTES = 60 * 1024 * 1024; // Plafond anti zip-bomb après décompression
-const MAX_SOFIA_PDF_BYTES = 15 * 1024 * 1024;   // 15 Mo max pour un bulletin PDF SOFIA
-const MAX_SOFIA_PDF_PAGES = 60;                 // Plafond de pages lues dans pdf.js
+const MAX_IMPORT_JSON_BYTES = 25 * 1024 * 1024;       // 25 Mo max pour un GeoJSON / JSON
+const MAX_IMPORT_ZIP_BYTES = 30 * 1024 * 1024;        // 30 Mo max pour une archive ZIP Copernicus
+const MAX_ZIP_UNCOMPRESSED_BYTES = 60 * 1024 * 1024;  // Plafond anti zip-bomb après décompression
+const MAX_SOFIA_PDF_BYTES = 15 * 1024 * 1024;         // 15 Mo max pour un bulletin PDF SOFIA
+const MAX_SOFIA_PDF_PAGES = 60;                       // Plafond de pages lues dans pdf.js
 
 // Seuil de zoom de la Vue nationale Master : < 13 = points colorés, >= 13 = vrais polygones
 const NATIONAL_VIEW_POLYGON_MIN_ZOOM = 13;
@@ -31,7 +31,8 @@ const STORAGE_KEYS = {
   LAST_RPG_IMPORT: 'casdar_last_rpg_import_v16',
   LAST_ACTIVE_PROJECT: 'casdar_last_project_slug',
   INSEE_CP_CACHE: 'casdar_insee_cp_cache_v1',
-  NOTAM_STALE_DAYS: 'casdar_notam_stale_days_v1'
+  NOTAM_STALE_DAYS: 'casdar_notam_stale_days_v1',
+  RED_ZONE_PARCEL_PREFS: 'casdar_red_zone_parcel_prefs_v1'
 };
 
 // Nettoyage immédiat d'éventuelles anciennes clés localStorage (correctif A4)
@@ -140,6 +141,17 @@ const STATUS_CONFIG = {
     badgeBg: 'bg-blue-900 text-white border-blue-950',
     defaultOpacity: 0.65
   }
+};
+
+// Ordre d'empilement des 7 statuts (Vue nationale Master : Opérationnelle tout au-dessus)
+const STATUS_DRAW_RANK = {
+  a_verifier: 1,
+  valide: 2,
+  ecartee: 3,
+  interdiction: 4,
+  demande_adhesion: 5,
+  adhesion_validee: 6,
+  operationnel: 7
 };
 
 // Correspondances initiales INSEE -> Code Postal (complétées dynamiquement par GeoAPI)
@@ -274,7 +286,6 @@ async function warmProjectPostalCodesCache(project) {
 
   await Promise.allSettled(missingCodes.map((code) => resolvePostalCodeByInsee(code)));
 
-  // Met à jour les boutons de présélection cadastrale si ce projet est affiché
   if (project && activeProject && project.slug === activeProject.slug) {
     document.querySelectorAll('#cad-presets-container .btn-cad-preset').forEach((btn) => {
       const code = btn.getAttribute('data-preset-insee') || '';
@@ -652,9 +663,11 @@ let nationalOverviewLoaded = false;
 let nationalPointsLayerGroup = null;
 let nationalCanvasRenderer = null;
 
-// Parcelles & compteurs
+// Parcelles, préférences individuelles des Zones rouges & compteurs
 let parcels = [];
 let parcelsById = new Map();
+let redZoneLayersById = new Map();
+let redZoneParcelPrefs = {};
 let adherentOwnParcels = [];
 let adminAllParcelsLoaded = false;
 let lastAutoZoomedUserId = null;
@@ -663,6 +676,17 @@ let globalSurfaces = {
   adhesion: { count: 0, surface_ha: 0 },
   corbeille_count: 0
 };
+
+(function hydrateRedZoneParcelPrefsFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.RED_ZONE_PARCEL_PREFS);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      redZoneParcelPrefs = parsed;
+    }
+  } catch (_) { /* ignore */ }
+})();
 
 // Outils, mode tactile Gomme sommet & sélections
 let currentTool = null;
@@ -772,6 +796,101 @@ let authModalTab = 'login';
 let turnstileWidgetId = null;
 let currentTurnstileToken = '';
 let confirmModalResolver = null;
+
+// =========================================================================
+// PRÉFÉRENCES INDIVIDUELLES DES PARCELLES « ZONE ROUGE » (VISIBILITÉ & OPACITÉ)
+// =========================================================================
+function persistRedZoneParcelPrefs() {
+  try {
+    localStorage.setItem(STORAGE_KEYS.RED_ZONE_PARCEL_PREFS, JSON.stringify(redZoneParcelPrefs));
+  } catch (_) { /* ignore */ }
+}
+
+function getRedZoneParcelPref(parcelId) {
+  const defOp = Number.isFinite(Number(statusOpacities?.interdiction))
+    ? Number(statusOpacities.interdiction)
+    : STATUS_CONFIG.interdiction.defaultOpacity;
+  const entry = parcelId && redZoneParcelPrefs[parcelId];
+  if (!entry || typeof entry !== 'object') {
+    return { visible: true, opacity: defOp };
+  }
+  return {
+    visible: entry.visible !== false,
+    opacity: Number.isFinite(Number(entry.opacity))
+      ? Math.max(0, Math.min(1, Number(entry.opacity)))
+      : defOp
+  };
+}
+
+function setRedZoneParcelPref(parcelId, patch = {}) {
+  if (!parcelId || !isValidSafeParcelId(parcelId)) return null;
+  const current = getRedZoneParcelPref(parcelId);
+  const next = {
+    visible: patch.visible !== undefined ? Boolean(patch.visible) : current.visible,
+    opacity: patch.opacity !== undefined
+      ? Math.max(0, Math.min(1, Number(patch.opacity)))
+      : current.opacity
+  };
+  redZoneParcelPrefs[parcelId] = next;
+  persistRedZoneParcelPrefs();
+  return next;
+}
+
+function resetAllRedZoneParcelPrefs(targetOpacityRatio = null, targetVisible = true) {
+  const ratio = targetOpacityRatio !== null && Number.isFinite(Number(targetOpacityRatio))
+    ? Math.max(0, Math.min(1, Number(targetOpacityRatio)))
+    : (Number.isFinite(Number(statusOpacities?.interdiction))
+      ? Number(statusOpacities.interdiction)
+      : STATUS_CONFIG.interdiction.defaultOpacity);
+
+  const vis = Boolean(targetVisible);
+  statusOpacities.interdiction = ratio;
+
+  const knownIds = new Set(Object.keys(redZoneParcelPrefs || {}));
+  (parcels || []).forEach((p) => {
+    if (p && p.status === 'interdiction' && isValidSafeParcelId(p.id)) {
+      knownIds.add(p.id);
+    }
+  });
+
+  knownIds.forEach((id) => {
+    if (isValidSafeParcelId(id)) {
+      redZoneParcelPrefs[id] = { visible: vis, opacity: ratio };
+    }
+  });
+
+  persistRedZoneParcelPrefs();
+  return ratio;
+}
+
+// Ferme par défaut l'ensemble des panneaux et sous-menus rétractables du portail
+function collapseAllCollapsibleMenus() {
+  [
+    'acc-search',
+    'acc-layers',
+    'layers-sec-parcelles',
+    'qgis-layers-block',
+    'layers-sec-ign',
+    'layers-sec-drone',
+    'details-agri-extra-foret',
+    'admin-notam-searches-box'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.open = false;
+      el.removeAttribute('open');
+    }
+  });
+
+  const admBody = document.getElementById('admin-toolbar-body');
+  const admIcon = document.getElementById('icon-toggle-admin-tools');
+  admBody?.classList.add('hidden');
+  if (admIcon) admIcon.style.transform = 'rotate(180deg)';
+
+  document.getElementById('status-opacity-panel')?.classList.add('hidden');
+  document.getElementById('btn-toggle-status-opacity')?.setAttribute('aria-expanded', 'false');
+  uiState.openedCommunes.clear();
+}
 
 // =========================================================================
 // RÔLES & DROITS MULTI-PROJETS (visitor / adherent / admin / master)
@@ -1355,6 +1474,9 @@ function openModal(modalId) {
 
 function closeModal(modalId) {
   document.getElementById(modalId)?.classList.add('hidden');
+  if (modalId === 'modal-auth' && typeof destroyTurnstileWidget === 'function') {
+    destroyTurnstileWidget();
+  }
 }
 
 function confirmDialog({ title = 'Confirmation', message = 'Confirmez-vous cette action ?', confirmText = 'Confirmer', danger = false } = {}) {
@@ -1424,20 +1546,6 @@ function updateGlobalSurfacesUI() {
   if (elTrashBadge) elTrashBadge.textContent = String(trashCount);
   if (elPresProspHa) elPresProspHa.textContent = formatHa(prospHa);
   if (elPresAdhHa) elPresAdhHa.textContent = formatHa(adhHa);
-
-  // Compteur rapide des zones rouges dans le panneau latéral Admin
-  const redQuickBox = document.getElementById('red-zones-quick-box');
-  const redQuickCnt = document.getElementById('red-zones-quick-count');
-  if (redQuickBox) {
-    const showRedQuick = isAdmin() && !isNationalMasterView && activeProject?.ui_options?.drone_enabled !== false;
-    redQuickBox.classList.toggle('hidden', !showRedQuick);
-    if (showRedQuick && redQuickCnt) {
-      const redCount = (parcels || []).filter(
-        (p) => p && !p.deleted && p.status === 'interdiction' && (!activeSlug || p.projet_slug === activeSlug)
-      ).length;
-      redQuickCnt.textContent = String(redCount);
-    }
-  }
 
   const ownBox = document.getElementById('adherent-own-surface-box');
   if (ownBox) {
@@ -1519,12 +1627,12 @@ const INFO_HELP_TOPICS = {
     `
   },
   master_national_view: {
-    title: 'Vue nationale (Master) — Affichage en points colorés & bascule dynamique',
+    title: 'Vue nationale (Master) — Points colorés hiérarchisés & bascule dynamique',
     html: `
       <div class="space-y-2.5">
         <p>La <strong>Vue nationale</strong> est réservée au rôle <strong>Master</strong> pour superviser tous les secteurs CASDAR sur une seule carte de France sans alourdir le navigateur :</p>
         <div class="rounded-xl bg-sky-50 border border-sky-200 p-3 text-sky-950 space-y-1.5">
-          <p><strong>• Échelle France / Région (zoom inférieur à ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}) :</strong> chaque îlot est représenté par un <strong>point coloré ultra-léger</strong> (rendu Canvas) reprenant la couleur exacte de son statut parmi les 7 statuts officiels. Un clic sur un point zoome directement sur l'îlot.</p>
+          <p><strong>• Échelle France / Région (zoom inférieur à ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}) :</strong> chaque îlot est représenté par un <strong>point coloré ultra-léger</strong> (rendu Canvas) empilé du statut <em>À vérifier</em> (dessous) jusqu'à <em>Opérationnelle</em> (tout au-dessus). Un clic sur un point zoome directement sur l'îlot.</p>
           <p><strong>• Échelle locale (zoom ${NATIONAL_VIEW_POLYGON_MIN_ZOOM} et plus) :</strong> dès que vous zoomez sur un secteur, les points basculent automatiquement sur les <strong>vrais polygones détaillés</strong> de la zone affichée à l'écran.</p>
         </div>
         <p>Pour importer des communes, gérer des points Recherche NOTAM ou créer des îlots, ouvrez directement le projet concerné.</p>
@@ -2280,6 +2388,7 @@ window.selectAndActivateProject = async function selectAndActivateProject(slug, 
     closeModal('modal-welcome-portal');
   }
 
+  collapseAllCollapsibleMenus();
   applyThemeAndProjectChrome(target);
 
   if (typeof applyRoleUI === 'function') applyRoleUI();
@@ -2306,7 +2415,7 @@ window.activateMasterNationalView = async function activateMasterNationalView() 
   if (!isMaster()) return;
   const confirmed = await confirmDialog({
     title: 'Ouvrir la Vue nationale (Tous projets) ?',
-    message: `Tous les secteurs actifs s'afficheront en points colorés par statut sur la carte de France, avec bascule automatique en vrais polygones dès le zoom ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}.\n\nPour éditer, importer des communes ou gérer les points NOTAM, ouvrez un projet précis.`,
+    message: `Tous les secteurs actifs s'afficheront en points colorés par statut (d'« À vérifier » jusqu'à « Opérationnelle » au premier plan), avec bascule automatique en vrais polygones dès le zoom ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}.\n\nPour éditer, importer des communes ou gérer les points NOTAM, ouvrez un projet précis.`,
     confirmText: 'Ouvrir la Vue nationale',
     danger: false
   });
@@ -2342,6 +2451,7 @@ window.activateMasterNationalView = async function activateMasterNationalView() 
     ui_options: { drone_enabled: false }
   };
 
+  collapseAllCollapsibleMenus();
   applyThemeAndProjectChrome(nationalVirtual);
   if (typeof applyRoleUI === 'function') applyRoleUI();
   if (typeof applyProjectToMap === 'function') {
@@ -2482,11 +2592,5 @@ function initModule01Bindings() {
     window.activateMasterNationalView();
   });
 
-  ['acc-search', 'acc-layers'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.open = false;
-      el.removeAttribute('open');
-    }
-  });
+  collapseAllCollapsibleMenus();
 }
