@@ -21,11 +21,15 @@ let lastPopupClosedAt = 0;
 // =========================================================================
 async function resolveCommuneGeoAtLatLng(lat, lng) {
   try {
-    const url = `https://geo.api.gouv.fr/communes?lat=${encodeURIComponent(Number(lat).toFixed(6))}&lon=${encodeURIComponent(Number(lng).toFixed(6))}&fields=nom,code,contour&format=json`;
+    const url = `https://geo.api.gouv.fr/communes?lat=${encodeURIComponent(Number(lat).toFixed(6))}&lon=${encodeURIComponent(Number(lng).toFixed(6))}&fields=nom,code,codesPostaux,contour&format=json`;
     const resp = await fetch(url);
     if (!resp.ok) return null;
     const arr = await resp.json();
-    return Array.isArray(arr) && arr.length > 0 ? arr[0] : null;
+    const first = Array.isArray(arr) && arr.length > 0 ? arr[0] : null;
+    if (first?.code) {
+      rememberCommunePostalCode(first.code, first.codesPostaux);
+    }
+    return first;
   } catch (_) {
     return null;
   }
@@ -174,10 +178,13 @@ function summarizeSelectedCadastreList(featureList) {
 
   (featureList || []).forEach((feat) => {
     const props = feat?.properties || {};
+    const cp = props.code_postal || getCachedPostalCode(props.code_insee);
     if (props.nom_com) communesSet.add(props.nom_com);
+    else if (cp) communesSet.add(cp);
     else if (props.code_insee) communesSet.add(props.code_insee);
 
-    const ref = props.refLabel || `${props.code_insee || ''} ${props.section || ''} ${props.numero || ''}`.trim();
+    const placeFallback = props.nom_com || cp || props.code_insee || '';
+    const ref = props.refLabel || `${placeFallback} ${props.section || ''} ${props.numero || ''}`.trim();
     if (ref) refsList.push(ref);
 
     if (props.culture) {
@@ -227,6 +234,14 @@ async function handleInspectRpgClick(latlng, preloadedCadastreFeature = null) {
       !cadFeature ? resolveCommuneGeoAtLatLng(lat, lng) : Promise.resolve(null)
     ]);
 
+    const cadProps = cadFeature?.properties || null;
+    let cadPostalCode = '';
+    if (cadProps) {
+      cadPostalCode = cadProps.code_postal
+        || getCachedPostalCode(cadProps.code_insee)
+        || (cadProps.code_insee ? await resolvePostalCodeByInsee(cadProps.code_insee) : '');
+    }
+
     setMapStatusPill('');
     searchHighlightLayerGroup?.clearLayers();
 
@@ -269,13 +284,18 @@ async function handleInspectRpgClick(latlng, preloadedCadastreFeature = null) {
     }
 
     const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
-    const cadProps = cadFeature?.properties || null;
+    const cadCommuneDisplay = cadProps
+      ? formatCommuneWithCp(cadProps.nom_com || 'Commune', cadPostalCode, cadProps.code_insee)
+      : '';
+    const fallbackComDisplay = fallbackCom
+      ? formatCommuneWithCp(fallbackCom.nom, extractPrimaryPostalCode(fallbackCom, fallbackCom.code), fallbackCom.code)
+      : '';
 
     const cadHtml = cadProps
       ? `
         <div class="rounded-lg bg-slate-50 border border-slate-200 p-2.5 space-y-1">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-bold text-slate-900">${escapeHtml(cadProps.nom_com || 'Commune')} (${escapeHtml(cadProps.code_insee || '—')})</span>
+            <span class="font-bold text-slate-900">${escapeHtml(cadCommuneDisplay)}</span>
             <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-extrabold text-[11px]">${formatHa(cadProps.surfaceHa)}</span>
           </div>
           <p class="font-mono text-[11px] text-slate-600">
@@ -286,7 +306,7 @@ async function handleInspectRpgClick(latlng, preloadedCadastreFeature = null) {
       `
       : `
         <div class="rounded-lg bg-slate-50 border border-slate-200 p-2 text-[11px] text-slate-600">
-          ${fallbackCom ? `<p class="font-bold text-slate-800 mb-0.5">${escapeHtml(fallbackCom.nom)} (${escapeHtml(fallbackCom.code)})</p>` : ''}
+          ${fallbackComDisplay ? `<p class="font-bold text-slate-800 mb-0.5">${escapeHtml(fallbackComDisplay)}</p>` : ''}
           <p class="italic text-slate-500">Domaine non cadastré (forêt domaniale / piste / voirie).</p>
         </div>
       `;
@@ -371,7 +391,7 @@ async function handleInspectRpgClick(latlng, preloadedCadastreFeature = null) {
           ${thematicHtml}
           <div class="flex items-center justify-between gap-2 pt-1">
             <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer"
-               class="btn-gmaps-target px-2.5 py-1.5">
+              class="btn-gmaps-target px-2.5 py-1.5">
               <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
               <span>Google Maps</span>
             </a>
@@ -575,6 +595,7 @@ function renderCadastreSelectionLayers() {
   });
 }
 
+// Correctif A1 : zéro onclick inline sur les pastilles #adh-selected-chips
 function updateAdherentToolbarUI() {
   const countEl = document.getElementById('adh-selected-count');
   const areaEl = document.getElementById('adh-selected-area');
@@ -590,6 +611,18 @@ function updateAdherentToolbarUI() {
   if (btnValidate) btnValidate.disabled = summary.count === 0;
 
   if (chipsEl) {
+    if (!chipsEl._casdarChipsDelegated) {
+      chipsEl._casdarChipsDelegated = true;
+      chipsEl.addEventListener('click', (ev) => {
+        const rmBtn = ev.target?.closest?.('[data-remove-adh-cad]');
+        if (!rmBtn) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cadKey = rmBtn.getAttribute('data-remove-adh-cad') || '';
+        if (cadKey) window.removeAdherentSelectedCadastre(cadKey);
+      });
+    }
+
     if (summary.count === 0) {
       chipsEl.innerHTML = '';
       chipsEl.classList.add('hidden');
@@ -597,11 +630,12 @@ function updateAdherentToolbarUI() {
       chipsEl.innerHTML = adherentSelectedCadastre.map((feat) => {
         const p = feat.properties || {};
         const prefix = p.sourceType === 'foret' ? 'Forêt ' : (p.sourceType === 'rpg' ? 'PAC ' : '');
-        const shortLabel = p.shortChip || `${prefix}${p.nom_com ? p.nom_com.slice(0, 12) : (p.code_insee || '')} ${p.section || ''} ${p.numero || ''}`.trim();
+        const cpFallback = p.code_postal || getCachedPostalCode(p.code_insee) || p.code_insee || '';
+        const shortLabel = p.shortChip || `${prefix}${p.nom_com ? p.nom_com.slice(0, 12) : cpFallback} ${p.section || ''} ${p.numero || ''}`.trim();
         return `
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-950 border border-emerald-300 text-[10px] font-semibold">
             <span>${escapeHtml(shortLabel)} (${escapeHtml(formatHa(p.surfaceHa || 0))})</span>
-            <button type="button" onclick="removeAdherentSelectedCadastre('${escapeHtml(p.cadKey)}')"
+            <button type="button" data-remove-adh-cad="${escapeHtml(p.cadKey || '')}"
               class="text-emerald-700 hover:text-red-600 ml-0.5" title="Retirer cet élément">
               <i class="fa-solid fa-xmark"></i>
             </button>
@@ -640,7 +674,6 @@ function toggleAdherentCadastreFeature(feature, forceAdd = false) {
   renderCadastreSelectionLayers();
 }
 
-// Sélection Adhérent depuis la recherche cadastrale (applique le découpage Forêt si thème Forêt actif)
 async function handleAdherentSearchedCadastrePick(rawFeature) {
   if (!rawFeature?.geometry) return;
   let candidate = JSON.parse(JSON.stringify(rawFeature));
@@ -687,7 +720,6 @@ async function handleCadastrePickAtLatLng(latlng, targetRole) {
       return;
     }
 
-    // Adhérent en Thème Forêt : découpage automatique Zone brûlée × Partie boisée BD Forêt® v2
     let targetFeat = feat;
     if (isForetTheme()) {
       const clipFire = Boolean(document.getElementById('adh-foret-clip-fire')?.checked);
@@ -727,7 +759,7 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
   const pt = turf.point([Number(latlng.lng), Number(latlng.lat)]);
   const foret = isForetTheme();
 
-  // 1. Priorité aux îlots de Prospection déjà recensés sur le projet (y compris à zoom < 13 — V15)
+  // 1. Priorité aux îlots de Prospection déjà recensés sur le projet (y compris à zoom < 13)
   const matchedProsp = (parcels || []).find((p) => {
     if (!isDeclarableProspectionParcel(p)) return false;
     try { return turf.booleanPointInPolygon(pt, turf.feature(p.geometry)); } catch (_) { return false; }
@@ -735,7 +767,7 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
 
   if (matchedProsp) {
     let nomCom = matchedProsp.commune || '';
-    let cadRef = matchedProsp.cadastreRef || '';
+    const cadRef = matchedProsp.cadastreRef || '';
     if (!nomCom) {
       const comGeo = await resolveCommuneGeoAtLatLng(latlng.lat, latlng.lng);
       if (comGeo) nomCom = comGeo.nom || '';
@@ -749,7 +781,7 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
       geometry: JSON.parse(JSON.stringify(matchedProsp.geometry)),
       properties: {
         sourceType: foret ? 'foret' : 'rpg',
-        cadKey: `prosp_${matchedProsp.id}`,
+        cadKey: sanitizeSafeParcelId(`prosp_${matchedProsp.id}`, 'prosp'),
         nom_com: nomCom,
         refLabel: cadRef ? `${nomCom ? `${nomCom} · ` : ''}${cadRef}` : `${prefix} ${nomCom}`.trim(),
         shortChip: `${prefix} ${nomCom}`.trim(),
@@ -809,6 +841,8 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
 
       const nomCom = cadFeat?.properties?.nom_com || comGeo?.nom || '';
       const codeInsee = cadFeat?.properties?.code_insee || comGeo?.code || '';
+      const codePostal = cadFeat?.properties?.code_postal || extractPrimaryPostalCode(comGeo, codeInsee);
+      const placeLabel = nomCom || codePostal || codeInsee;
       const pubName = foretRes.publicForestDetails?.label || '';
       const rawId = String(
         foretRes.feature.id || `${codeInsee}_${latlng.lat.toFixed(4)}_${latlng.lng.toFixed(4)}`
@@ -816,18 +850,19 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
 
       const refLabel = pubName
         ? `${nomCom ? `${nomCom} · ` : ''}${pubName}`
-        : `Massif ${nomCom || codeInsee} (${foretRes.details?.code || 'BDF2'})`.trim();
+        : `Massif ${placeLabel} (${foretRes.details?.code || 'BDF2'})`.trim();
 
       const feat = {
         type: 'Feature',
         geometry: clipped.geometry,
         properties: {
           sourceType: 'foret',
-          cadKey: `foret_ign_${codeInsee}_${rawId}`,
+          cadKey: sanitizeSafeParcelId(`foret_ign_${codeInsee}_${rawId}`, 'foret'),
           nom_com: nomCom,
           code_insee: codeInsee,
+          code_postal: codePostal,
           refLabel,
-          shortChip: `Forêt ${nomCom || codeInsee}`.trim(),
+          shortChip: `Forêt ${placeLabel}`.trim(),
           surfaceHa: clipped.surfaceHa,
           culture: clipped.culture
         }
@@ -868,6 +903,8 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
     const surfHa = computeGeojsonAreaHa(simpGeom);
     const nomCom = cadFeat?.properties?.nom_com || '';
     const codeInsee = cadFeat?.properties?.code_insee || '';
+    const codePostal = cadFeat?.properties?.code_postal || getCachedPostalCode(codeInsee);
+    const placeLabel = nomCom || codePostal || codeInsee;
     const rawId = String(
       rpgRes.feature.id || rpgRes.details?.idParcel || `${latlng.lat.toFixed(5)}_${latlng.lng.toFixed(5)}`
     ).replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -875,18 +912,19 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
     const cadSubRef = cadFeat?.properties?.section
       ? ` (${cadFeat.properties.section} ${cadFeat.properties.numero})`
       : '';
-    const refLabel = `PAC ${nomCom || codeInsee}${cadSubRef}`.trim();
+    const refLabel = `PAC ${placeLabel}${cadSubRef}`.trim();
 
     const feat = {
       type: 'Feature',
       geometry: simpGeom,
       properties: {
         sourceType: 'rpg',
-        cadKey: `rpg_ign_${rawId}`,
+        cadKey: sanitizeSafeParcelId(`rpg_ign_${rawId}`, 'rpg'),
         nom_com: nomCom,
         code_insee: codeInsee,
+        code_postal: codePostal,
         refLabel,
-        shortChip: `PAC ${nomCom || codeInsee}`.trim(),
+        shortChip: `PAC ${placeLabel}`.trim(),
         surfaceHa: surfHa,
         culture: rpgRes.details?.formattedString || ''
       }
@@ -901,14 +939,14 @@ async function handleAdherentRpgPickAtLatLng(latlng) {
   }
 }
 
-// Déclaration 1 clic depuis l'info-bulle d'une parcelle en Prospection (PC & Mobile — V15 natif)
+// Déclaration 1 clic depuis l'info-bulle d'une parcelle en Prospection (PC & Mobile)
 window.declareProspectionParcelById = async function declareProspectionParcelById(parcelId) {
   if (!isAdherent() || !canDeclareOnActiveProject()) return;
   const p = parcelsById.get(parcelId);
   if (!isDeclarableProspectionParcel(p)) return;
 
   let nomCom = p.commune || '';
-  let cadRef = p.cadastreRef || '';
+  const cadRef = p.cadastreRef || '';
   if (!nomCom) {
     const center = getGeometryCenterLatLng(p.geometry);
     if (center) {
@@ -927,7 +965,7 @@ window.declareProspectionParcelById = async function declareProspectionParcelByI
     geometry: JSON.parse(JSON.stringify(p.geometry)),
     properties: {
       sourceType: foret ? 'foret' : 'rpg',
-      cadKey: `prosp_${p.id}`,
+      cadKey: sanitizeSafeParcelId(`prosp_${p.id}`, 'prosp'),
       nom_com: nomCom,
       refLabel: cadRef ? `${nomCom ? `${nomCom} · ` : ''}${cadRef}` : `${prefix} ${nomCom}`.trim(),
       shortChip: `${prefix} ${nomCom}`.trim(),
@@ -980,16 +1018,20 @@ async function inspectAndOfferDeclareIgnLayerAtLatLng(latlng) {
 
       const nomCom = comGeo?.nom || '';
       const codeInsee = comGeo?.code || '';
+      const codePostal = extractPrimaryPostalCode(comGeo, codeInsee);
+      const placeLabel = nomCom ? formatCommuneWithCp(nomCom, codePostal, codeInsee) : (codePostal || 'Secteur forestier');
+
       const feat = {
         type: 'Feature',
         geometry: clipped.geometry,
         properties: {
           sourceType: 'foret',
-          cadKey: `foret_ign_${codeInsee}_${latlng.lat.toFixed(4)}_${latlng.lng.toFixed(4)}`,
+          cadKey: sanitizeSafeParcelId(`foret_ign_${codeInsee}_${latlng.lat.toFixed(4)}_${latlng.lng.toFixed(4)}`, 'foret'),
           nom_com: nomCom,
           code_insee: codeInsee,
-          refLabel: `Massif ${nomCom || codeInsee}`.trim(),
-          shortChip: `Forêt ${nomCom || codeInsee}`.trim(),
+          code_postal: codePostal,
+          refLabel: `Massif ${nomCom || codePostal || codeInsee}`.trim(),
+          shortChip: `Forêt ${nomCom || codePostal || codeInsee}`.trim(),
           surfaceHa: clipped.surfaceHa,
           culture: clipped.culture
         }
@@ -997,7 +1039,7 @@ async function inspectAndOfferDeclareIgnLayerAtLatLng(latlng) {
 
       openTempDeclarablePopupOnMap(latlng, feat, {
         titleHtml: '<i class="fa-solid fa-tree text-emerald-400"></i><span>Peuplement BD Forêt® v2</span>',
-        placeLabel: nomCom || 'Secteur forestier',
+        placeLabel,
         themeLabel: 'Peuplement',
         themeValue: clipped.culture || 'Forêt',
         gmapsUrl
@@ -1021,6 +1063,7 @@ async function inspectAndOfferDeclareIgnLayerAtLatLng(latlng) {
     const surfHa = computeGeojsonAreaHa(simpGeom);
     const nomCom = cadFeat?.properties?.nom_com || '';
     const codeInsee = cadFeat?.properties?.code_insee || '';
+    const codePostal = cadFeat?.properties?.code_postal || getCachedPostalCode(codeInsee);
     const rawId = String(rpgRes.feature.id || rpgRes.details?.idParcel || `${latlng.lat.toFixed(5)}_${latlng.lng.toFixed(5)}`).replace(/[^a-zA-Z0-9_-]/g, '_');
 
     const feat = {
@@ -1028,19 +1071,24 @@ async function inspectAndOfferDeclareIgnLayerAtLatLng(latlng) {
       geometry: simpGeom,
       properties: {
         sourceType: 'rpg',
-        cadKey: `rpg_ign_${rawId}`,
+        cadKey: sanitizeSafeParcelId(`rpg_ign_${rawId}`, 'rpg'),
         nom_com: nomCom,
         code_insee: codeInsee,
-        refLabel: `PAC ${nomCom || codeInsee}`.trim(),
-        shortChip: `PAC ${nomCom || codeInsee}`.trim(),
+        code_postal: codePostal,
+        refLabel: `PAC ${nomCom || codePostal || codeInsee}`.trim(),
+        shortChip: `PAC ${nomCom || codePostal || codeInsee}`.trim(),
         surfaceHa: surfHa,
         culture: rpgRes.details?.formattedString || ''
       }
     };
 
+    const placeLabel = nomCom
+      ? formatCommuneWithCp(nomCom, codePostal, codeInsee)
+      : (codePostal || 'Parcelle agricole');
+
     openTempDeclarablePopupOnMap(latlng, feat, {
       titleHtml: '<i class="fa-solid fa-wheat-awn text-emerald-400"></i><span>Parcelle PAC / RPG</span>',
-      placeLabel: nomCom || codeInsee || 'Parcelle agricole',
+      placeLabel,
       themeLabel: 'Culture RPG',
       themeValue: rpgRes.details?.formattedString || 'Non renseignée',
       gmapsUrl
@@ -1073,7 +1121,7 @@ function openTempDeclarablePopupOnMap(latlng, feature, meta) {
             <span>Déclarer</span>
           </button>
           <a href="${escapeHtml(meta.gmapsUrl)}" target="_blank" rel="noopener noreferrer"
-             title="Ouvrir dans Google Maps" class="btn-gmaps-target py-2 px-2.5 shrink-0">
+            title="Ouvrir dans Google Maps" class="btn-gmaps-target py-2 px-2.5 shrink-0">
             <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
           </a>
         </div>
@@ -1232,6 +1280,8 @@ function cleanupToolsState(prevTool, nextTool) {
   if (prevTool === 'edit_geom' && nextTool !== 'edit_geom') {
     editingIlotId = null;
     editGeomState = null;
+    vertexEraserActive = false;
+    document.body.classList.remove('vertex-eraser-active');
     floatingEditBarEl?.classList.add('hidden');
     selectionLayerGroup?.clearLayers();
     if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
@@ -1260,6 +1310,9 @@ function setAdminTool(toolName) {
 
   if (nextTool !== null && measureMode !== null && typeof setMeasureMode === 'function') {
     setMeasureMode(null);
+  }
+  if (nextTool !== null && window.casdarNotamPickActive && typeof window.setNotamGpsPickMode === 'function') {
+    window.setNotamGpsPickMode(false);
   }
 
   cleanupToolsState(currentTool, nextTool);
@@ -1309,7 +1362,7 @@ function setAdminTool(toolName) {
       badge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
     }
     helpBox?.classList.add('hidden');
-    if (mapContainer) mapContainer.style.cursor = '';
+    if (mapContainer && !window.casdarNotamPickActive) mapContainer.style.cursor = '';
   } else {
     if (isAdmin()) helpBox?.classList.remove('hidden');
     if (mapContainer) mapContainer.style.cursor = currentTool === 'merge' ? 'pointer' : 'crosshair';
@@ -1323,7 +1376,7 @@ function setAdminTool(toolName) {
       if (helpText) {
         helpText.textContent = foret
           ? 'Cliquez sur la carte pour lire la référence cadastrale, le peuplement BD Forêt® v2 / ONF et la situation dans le périmètre brûlé.'
-          : 'Cliquez sur une parcelle pour lire sa référence cadastrale et sa culture RPG (Format B).';
+          : 'Cliquez sur une parcelle pour lire sa référence cadastrale et sa culture RPG.';
       }
       if (helpMeta) helpMeta.textContent = 'Lecture';
     } else if (currentTool === 'cadastre') {
@@ -1394,7 +1447,7 @@ function setAdminTool(toolName) {
         badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800';
       }
       if (helpTitle) helpTitle.textContent = 'Modifier les limites de l’îlot';
-      if (helpText) helpText.textContent = 'Déplacez les poignées blanches, cliquez un îlot adjacent avec RPG+/Forêt+ actif, ou utilisez la barre en bas de carte.';
+      if (helpText) helpText.textContent = 'Déplacez les poignées blanches, activez « Gomme sommet » sur mobile, ou cliquez un îlot adjacent.';
       if (helpMeta) helpMeta.textContent = 'Édition';
       document.getElementById('tool-actions-edit-geom')?.classList.remove('hidden');
     } else if (currentTool === 'cutout_split') {
@@ -1566,7 +1619,6 @@ async function handleAdminRpgPlusPickAtLatLng(latlng) {
         return;
       }
 
-      // En Admin Forêt+, on découpe sur la zone brûlée si le clic est dedans, sinon on garde le peuplement communal
       let insideFire = false;
       if (activeFireOuterGeojson) {
         try {
@@ -1588,17 +1640,20 @@ async function handleAdminRpgPlusPickAtLatLng(latlng) {
 
       const nomCom = cadFeat?.properties?.nom_com || comGeo?.nom || '';
       const codeInsee = cadFeat?.properties?.code_insee || comGeo?.code || '';
+      const codePostal = cadFeat?.properties?.code_postal || extractPrimaryPostalCode(comGeo, codeInsee);
+      const placeLabel = nomCom || codePostal || codeInsee;
       const rawId = String(foretRes.feature.id || `${codeInsee}_${latlng.lat.toFixed(4)}_${latlng.lng.toFixed(4)}`).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const refLabel = `Forêt ${nomCom || codeInsee} (${foretRes.details?.code || 'BDF2'})`.trim();
+      const refLabel = `Forêt ${placeLabel} (${foretRes.details?.code || 'BDF2'})`.trim();
 
       toggleAdminRpgFeature({
         type: 'Feature',
         geometry: clipped.geometry,
         properties: {
           sourceType: 'foret',
-          cadKey: `admin_foret_${rawId}`,
+          cadKey: sanitizeSafeParcelId(`admin_foret_${rawId}`, 'foret'),
           nom_com: nomCom,
           code_insee: codeInsee,
+          code_postal: codePostal,
           refLabel,
           surfaceHa: clipped.surfaceHa,
           culture: clipped.culture
@@ -1630,18 +1685,21 @@ async function handleAdminRpgPlusPickAtLatLng(latlng) {
     const surfHa = computeGeojsonAreaHa(simpGeom);
     const nomCom = cadFeat?.properties?.nom_com || '';
     const codeInsee = cadFeat?.properties?.code_insee || '';
+    const codePostal = cadFeat?.properties?.code_postal || getCachedPostalCode(codeInsee);
+    const placeLabel = nomCom || codePostal || codeInsee;
     const rawId = String(rpgRes.feature.id || rpgRes.details?.idParcel || `${latlng.lat.toFixed(5)}_${latlng.lng.toFixed(5)}`).replace(/[^a-zA-Z0-9_-]/g, '_');
     const cadSub = cadFeat?.properties?.section ? ` (${cadFeat.properties.section} ${cadFeat.properties.numero})` : '';
-    const refLabel = `PAC ${nomCom || codeInsee}${cadSub}`.trim();
+    const refLabel = `PAC ${placeLabel}${cadSub}`.trim();
 
     toggleAdminRpgFeature({
       type: 'Feature',
       geometry: simpGeom,
       properties: {
         sourceType: 'rpg',
-        cadKey: `admin_rpg_${rawId}`,
+        cadKey: sanitizeSafeParcelId(`admin_rpg_${rawId}`, 'rpg'),
         nom_com: nomCom,
         code_insee: codeInsee,
+        code_postal: codePostal,
         refLabel,
         surfaceHa: surfHa,
         culture: rpgRes.details?.formattedString || ''
@@ -1843,7 +1901,7 @@ async function finishFreehandDrawIlot() {
     name: '.',
     dateStr: todayDateStr(),
     commune,
-    cadastreRef: '', // Vide en tracé manuel libre
+    cadastreRef: '',
     surfaceHa,
     culture,
     note: '',
@@ -1866,24 +1924,18 @@ function resolveMergedOwnerAndApplicant(selectedParcels) {
   const normStr = (v) => String(v || '').trim().toLowerCase();
   const getUid = (p) => p.user_id || p.applicant?.user_id || null;
   const getEmail = (p) => normStr(p.applicant?.email);
-  const getFullName = (p) => {
-    const a = p.applicant;
-    return a ? normStr([a.prenom, a.nom].filter(Boolean).join(' ') || a.name) : '';
-  };
 
   const first = selectedParcels[0];
   const refUid = selectedParcels.map(getUid).find(Boolean) || null;
   const refEmail = selectedParcels.map(getEmail).find(Boolean) || '';
-  const refName = selectedParcels.map(getFullName).find(Boolean) || '';
 
-  const sameOwnerEverywhere = Boolean(refUid || refEmail || refName) &&
+  // Correctif A10 : fusion du propriétaire uniquement sur même user_id ou même e-mail exact (jamais sur homonyme)
+  const sameOwnerEverywhere = Boolean(refUid || refEmail) &&
     selectedParcels.every((p) => {
       const u = getUid(p);
       const e = getEmail(p);
-      const n = getFullName(p);
       if (refUid && u && u === refUid) return true;
-      if (refEmail && e && e === refEmail) return true;
-      if (refName && n && n === refName) return true;
+      if (!refUid && refEmail && e && e === refEmail) return true;
       return false;
     });
 
@@ -2022,12 +2074,13 @@ async function executeMergeIlots() {
 }
 
 // =========================================================================
-// CASDAR PROJECT — MODULE 04 (PARTIE 2 / 2) : ÉDITEUR DE LIMITES (RPG+/FORÊT+
-// & NETTOYAGE RÉSIDUS), CISEAUX, RENDU 3 PANES, GOOGLE MAPS & MODALES MÉTIER
+// CASDAR PROJECT — MODULE 04 (PARTIE 2 / 2) : ÉDITEUR DE LIMITES + GOMME
+// SOMMET TACTILE, DÉCOUPE CISEAUX, VUE NATIONALE MASTER (POINTS COLORÉS),
+// RENDU 3 PANES SANS ONCLICK (A1), MAILTO SÉCURISÉ (A13) & MODALES MÉTIER
 // =========================================================================
 
 // =========================================================================
-// 6. ÉDITEUR DE LIMITES GÉOMÉTRIQUES (RPG+/FORÊT+, CADASTRE & RÉSIDUS)
+// 6. ÉDITEUR DE LIMITES GÉOMÉTRIQUES (RPG+/FORÊT+, GOMME TACTILE & RÉSIDUS)
 // =========================================================================
 function canUserEditParcel(parcel) {
   if (!parcel) return false;
@@ -2036,8 +2089,8 @@ function canUserEditParcel(parcel) {
 
   if (isAdherent() && currentUser) {
     const proj = projectsBySlug.get(pSlug) || activeProject;
-    if (proj && proj.etat !== 'ouvert') return false; // Lecture seule sur projet clôturé
-    return Boolean(parcel.isOwner || (parcel.user_id && parcel.user_id === currentUser.id));
+    if (proj && proj.etat !== 'ouvert') return false;
+    return Boolean((parcel.user_id && parcel.user_id === currentUser.id) || (parcel.isNewDraft && parcel.isOwner));
   }
   return false;
 }
@@ -2090,6 +2143,12 @@ function editablePolygonsLatLngsToGeojson(polygonsLatLngs) {
   return { type: 'MultiPolygon', coordinates: validPolys };
 }
 
+function setVertexEraserVisualState(active) {
+  vertexEraserActive = Boolean(active && editGeomState);
+  if (editGeomState) editGeomState.eraserMode = vertexEraserActive;
+  document.body.classList.toggle('vertex-eraser-active', vertexEraserActive);
+}
+
 function ensureFloatingEditBar() {
   if (floatingEditBarEl) return floatingEditBarEl;
   const wrapper = document.getElementById('map-wrapper');
@@ -2107,53 +2166,77 @@ function ensureFloatingEditBar() {
       </div>
     </div>
 
-    <button id="btn-floating-rpg-toggle" type="button" onclick="toggleEditGeomRpgMode()"
+    <button id="btn-floating-rpg-toggle" type="button" data-edit-bar-action="toggle-rpg"
       title="Ajouter ou retirer un îlot PAC / peuplement forestier entier en cliquant dessus"
       class="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-500 text-slate-950 text-[11px] font-extrabold flex items-center gap-1.5 shadow-2xs transition">
       <i class="fa-solid fa-wheat-awn"></i>
       <span>RPG+</span>
     </button>
 
-    <button id="btn-floating-cadastre-toggle" type="button" onclick="toggleEditGeomCadastreMode()"
+    <button id="btn-floating-cadastre-toggle" type="button" data-edit-bar-action="toggle-cadastre"
       title="Ajouter ou retirer une parcelle cadastrale entière en cliquant dessus"
       class="px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 transition">
       <i class="fa-solid fa-border-all text-amber-400"></i>
       <span>+ / - Cadastre</span>
     </button>
 
-    <button type="button" onclick="cleanEditGeomResidues()"
+    <button id="btn-floating-eraser-toggle" type="button" data-edit-bar-action="toggle-eraser"
+      title="Mode tactile : touchez un sommet rouge pour le supprimer sans clic droit"
+      class="px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-red-600 text-[11px] font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition">
+      <i class="fa-solid fa-eraser text-rose-400"></i>
+      <span>Gomme sommet</span>
+    </button>
+
+    <button type="button" data-edit-bar-action="clean-residues"
       title="Supprimer automatiquement les petits triangles et bordures résiduelles"
       class="px-2.5 py-1.5 rounded-xl border border-amber-500/50 bg-amber-950/60 hover:bg-amber-600 text-[11px] font-semibold text-amber-200 hover:text-white flex items-center gap-1.5 transition">
       <i class="fa-solid fa-broom text-amber-300"></i>
       <span>Nettoyer résidus</span>
     </button>
 
-    <button type="button" onclick="switchEditBarToCutoutSplit()"
+    <button type="button" data-edit-bar-action="cutout-split"
       title="Tracer un polygone à soustraire de cet îlot pour en faire un nouvel îlot séparé"
       class="px-2.5 py-1.5 rounded-xl border border-indigo-500/50 bg-indigo-950/70 hover:bg-indigo-700 text-[11px] font-semibold text-indigo-200 hover:text-white flex items-center gap-1.5 transition">
       <i class="fa-solid fa-scissors text-indigo-300"></i>
-      <span>Découper en nouvel îlot</span>
+      <span>Découper</span>
     </button>
 
-    <button type="button" onclick="startRedrawInEditGeom()"
+    <button type="button" data-edit-bar-action="redraw"
       title="Effacer et redessiner entièrement les contours au clic"
       class="px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 transition">
       <i class="fa-solid fa-draw-polygon text-sky-400"></i>
       <span>Retracer</span>
     </button>
 
-    <button type="button" onclick="saveGeometryEdit()"
+    <button type="button" data-edit-bar-action="save"
       class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition">
       <i class="fa-solid fa-floppy-disk"></i>
-      <span>Enregistrer les limites</span>
+      <span>Enregistrer</span>
     </button>
 
-    <button type="button" onclick="cancelGeometryEdit()"
+    <button type="button" data-edit-bar-action="cancel"
       class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white text-[11px] font-semibold transition">
       Annuler
     </button>
   `;
+
   L.DomEvent.disableClickPropagation(bar);
+  bar.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-edit-bar-action]');
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const act = btn.getAttribute('data-edit-bar-action');
+    if (act === 'toggle-rpg') window.toggleEditGeomRpgMode();
+    else if (act === 'toggle-cadastre') window.toggleEditGeomCadastreMode();
+    else if (act === 'toggle-eraser') window.toggleEditGeomVertexEraser();
+    else if (act === 'clean-residues') window.cleanEditGeomResidues();
+    else if (act === 'cutout-split') window.switchEditBarToCutoutSplit();
+    else if (act === 'redraw') window.startRedrawInEditGeom();
+    else if (act === 'save') window.saveGeometryEdit();
+    else if (act === 'cancel') window.cancelGeometryEdit();
+  });
+
   wrapper.appendChild(bar);
   floatingEditBarEl = bar;
   return bar;
@@ -2170,14 +2253,17 @@ function updateFloatingEditBarReadout() {
   const areaEl = document.getElementById('floating-edit-area');
   const cadBtn = document.getElementById('btn-floating-cadastre-toggle');
   const rpgBtn = document.getElementById('btn-floating-rpg-toggle');
+  const eraserBtn = document.getElementById('btn-floating-eraser-toggle');
   const admRpgBtn = document.getElementById('btn-admin-edit-geom-rpg');
-  if (!areaEl || !editGeomState) return;
+  const admEraserBtn = document.getElementById('btn-admin-edit-geom-eraser');
+  if (!editGeomState) return;
 
   const foret = isForetTheme();
   const modeShort = foret ? 'Forêt+' : 'RPG+';
   const modeIcon = foret ? 'fa-tree' : 'fa-wheat-awn';
   const rpgActive = Boolean(editGeomState.rpgMode);
   const cadActive = Boolean(editGeomState.cadastreMode);
+  const eraserOn = Boolean(editGeomState.eraserMode);
 
   if (rpgBtn) {
     rpgBtn.className = rpgActive
@@ -2199,6 +2285,21 @@ function updateFloatingEditBarReadout() {
       : 'px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 flex items-center gap-1.5 transition';
   }
 
+  if (eraserBtn) {
+    eraserBtn.className = eraserOn
+      ? 'px-2.5 py-1.5 rounded-xl border border-red-300 bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1.5 shadow-2xs transition'
+      : 'px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-red-600 text-[11px] font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 transition';
+  }
+
+  if (admEraserBtn) {
+    admEraserBtn.className = eraserOn
+      ? 'w-full px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-600 text-white text-xs font-extrabold transition'
+      : 'w-full px-2.5 py-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white text-xs font-semibold transition';
+    admEraserBtn.innerHTML = `<i class="fa-solid fa-eraser mr-1 ${eraserOn ? 'text-white' : 'text-rose-400'}"></i>${eraserOn ? 'Gomme sommet ACTIVE (toucher = effacer)' : 'Gomme sommet (tactile)'}`;
+  }
+
+  if (!areaEl) return;
+
   if (editGeomState.redrawMode) {
     if (drawVertices.length >= 3) {
       const { ha } = computeLatLngPolygonAreaHa(drawVertices);
@@ -2209,14 +2310,46 @@ function updateFloatingEditBarReadout() {
   } else {
     const currentGeo = editablePolygonsLatLngsToGeojson(editGeomState.polygonsLatLngs);
     const ha = currentGeo ? computeGeojsonAreaHa(currentGeo) : 0;
-    if (rpgActive) {
+    if (eraserOn) {
+      areaEl.textContent = `${formatHa(ha)} · Gomme active : touchez un point rouge pour l'effacer`;
+    } else if (rpgActive) {
       areaEl.textContent = `${formatHa(ha)} · ${modeShort} actif (clic = + / -) ou glissez les sommets`;
     } else if (cadActive) {
       areaEl.textContent = `${formatHa(ha)} · Cadastre actif (clic = + / -) ou glissez les sommets`;
     } else {
-      areaEl.textContent = `${formatHa(ha)} · Glissez les sommets (clic droit = retirer)`;
+      areaEl.textContent = `${formatHa(ha)} · Glissez les sommets (clic droit ou Gomme = retirer)`;
     }
   }
+}
+
+function deleteEditableVertexAt(polyIdx, ringIdx, vIdx) {
+  if (!editGeomState) return;
+  const targetPoly = editGeomState.polygonsLatLngs[polyIdx];
+  const targetRing = targetPoly ? targetPoly[ringIdx] : null;
+  if (!targetRing) return;
+
+  if (targetRing.length <= 3) {
+    if (ringIdx > 0) {
+      targetPoly.splice(ringIdx, 1);
+      rebuildEditableGeometryHandles();
+      updateFloatingEditBarReadout();
+      showToast('Triangle intérieur supprimé.', 'success', 2200);
+      return;
+    }
+    if (editGeomState.polygonsLatLngs.length > 1) {
+      editGeomState.polygonsLatLngs.splice(polyIdx, 1);
+      rebuildEditableGeometryHandles();
+      updateFloatingEditBarReadout();
+      showToast('Triangle résiduel supprimé.', 'success', 2200);
+      return;
+    }
+    showToast("Impossible : l'îlot principal doit conserver au moins 3 sommets.", 'warning', 2500);
+    return;
+  }
+
+  targetRing.splice(vIdx, 1);
+  rebuildEditableGeometryHandles();
+  updateFloatingEditBarReadout();
 }
 
 function rebuildEditableGeometryHandles() {
@@ -2242,49 +2375,34 @@ function rebuildEditableGeometryHandles() {
 
         const vMarker = L.marker(latlng, {
           pane: 'measurePane',
-          draggable: true,
+          draggable: !vertexEraserActive,
           icon: L.divIcon({ className: 'vertex-handle', iconSize: [12, 12] })
         }).addTo(selectionLayerGroup);
 
         vMarker.on('drag', (ev) => {
+          if (vertexEraserActive) return;
           editGeomState.polygonsLatLngs[polyIdx][ringIdx][vIdx] = ev.target.getLatLng();
           editGeomState.polygonLayer?.setLatLngs(editGeomState.polygonsLatLngs);
           updateFloatingEditBarReadout();
         });
 
         vMarker.on('dragend', () => {
+          if (vertexEraserActive) return;
           rebuildEditableGeometryHandles();
           updateFloatingEditBarReadout();
         });
 
+        // Suppression au toucher quand « Gomme sommet (tactile) » est active
+        vMarker.on('click', (ev) => {
+          if (!vertexEraserActive) return;
+          L.DomEvent.stop(ev);
+          deleteEditableVertexAt(polyIdx, ringIdx, vIdx);
+        });
+
+        // Suppression au clic droit sur ordinateur
         vMarker.on('contextmenu', (ev) => {
           L.DomEvent.stop(ev);
-          const targetPoly = editGeomState.polygonsLatLngs[polyIdx];
-          const targetRing = targetPoly ? targetPoly[ringIdx] : null;
-          if (!targetRing) return;
-
-          if (targetRing.length <= 3) {
-            if (ringIdx > 0) {
-              targetPoly.splice(ringIdx, 1);
-              rebuildEditableGeometryHandles();
-              updateFloatingEditBarReadout();
-              showToast('Triangle intérieur supprimé.', 'success', 2200);
-              return;
-            }
-            if (editGeomState.polygonsLatLngs.length > 1) {
-              editGeomState.polygonsLatLngs.splice(polyIdx, 1);
-              rebuildEditableGeometryHandles();
-              updateFloatingEditBarReadout();
-              showToast('Triangle résiduel supprimé.', 'success', 2200);
-              return;
-            }
-            showToast("Impossible : l'îlot principal doit conserver au moins 3 sommets.", 'warning', 2500);
-            return;
-          }
-
-          targetRing.splice(vIdx, 1);
-          rebuildEditableGeometryHandles();
-          updateFloatingEditBarReadout();
+          deleteEditableVertexAt(polyIdx, ringIdx, vIdx);
         });
 
         editGeomState.vertexMarkers.push(vMarker);
@@ -2297,11 +2415,12 @@ function rebuildEditableGeometryHandles() {
 
         const mMarker = L.marker(midLatLng, {
           pane: 'measurePane',
-          draggable: true,
+          draggable: !vertexEraserActive,
           icon: L.divIcon({ className: 'vertex-handle-midpoint', iconSize: [10, 10] })
         }).addTo(selectionLayerGroup);
 
         mMarker.on('click', (ev) => {
+          if (vertexEraserActive) return;
           L.DomEvent.stop(ev);
           editGeomState.polygonsLatLngs[polyIdx][ringIdx].splice(vIdx + 1, 0, midLatLng);
           rebuildEditableGeometryHandles();
@@ -2309,6 +2428,7 @@ function rebuildEditableGeometryHandles() {
         });
 
         mMarker.on('dragend', (ev) => {
+          if (vertexEraserActive) return;
           const newPos = ev.target.getLatLng();
           editGeomState.polygonsLatLngs[polyIdx][ringIdx].splice(vIdx + 1, 0, newPos);
           rebuildEditableGeometryHandles();
@@ -2320,6 +2440,28 @@ function rebuildEditableGeometryHandles() {
     });
   });
 }
+
+window.toggleEditGeomVertexEraser = function toggleEditGeomVertexEraser(forceState = null) {
+  if (!editGeomState) return;
+  if (editGeomState.redrawMode) {
+    editGeomState.redrawMode = false;
+    clearDrawDraftLayers();
+  }
+  const nextState = typeof forceState === 'boolean' ? forceState : !Boolean(editGeomState.eraserMode);
+  setVertexEraserVisualState(nextState);
+
+  if (nextState) {
+    editGeomState.rpgMode = false;
+    editGeomState.cadastreMode = false;
+    showToast('Gomme sommet activée : touchez un point rouge pour le supprimer.', 'info', 2800);
+  }
+
+  if (map) {
+    map.getContainer().style.cursor = (editGeomState.rpgMode || editGeomState.cadastreMode) ? 'crosshair' : '';
+  }
+  rebuildEditableGeometryHandles();
+  updateFloatingEditBarReadout();
+};
 
 window.cleanEditGeomResidues = function cleanEditGeomResidues() {
   if (!editGeomState || !Array.isArray(editGeomState.polygonsLatLngs)) return;
@@ -2348,9 +2490,9 @@ window.cleanEditGeomResidues = function cleanEditGeomResidues() {
   updateFloatingEditBarReadout();
 
   if (removedCount > 0) {
-    showToast(`${removedCount} triangle(s) résiduel(s) supprimé(s). Cliquez sur « Enregistrer les limites ».`, 'success', 4200);
+    showToast(`${removedCount} triangle(s) résiduel(s) supprimé(s). Cliquez sur « Enregistrer ».`, 'success', 4200);
   } else {
-    showToast('Aucun micro-résidu automatique : faites un clic droit sur un point blanc du triangle pour l’effacer.', 'info', 4200);
+    showToast('Aucun micro-résidu automatique : activez « Gomme sommet » ou clic droit sur un point pour l’effacer.', 'info', 4200);
   }
 };
 
@@ -2387,13 +2529,15 @@ window.startEditParcelGeometry = function startEditParcelGeometry(parcelId) {
     polygonLayer: null,
     vertexMarkers: [],
     midpointMarkers: [],
-    rpgMode: true, // Actif par défaut (V14)
+    rpgMode: true,
     cadastreMode: false,
+    eraserMode: false,
     redrawMode: false,
     cadastreRefsAdded: [],
     rpgCultureDetected: '',
     originalGeom: JSON.parse(JSON.stringify(parcel.geometry))
   };
+  setVertexEraserVisualState(false);
 
   if (isAdmin()) {
     setAdminTool('edit_geom');
@@ -2425,11 +2569,15 @@ window.toggleEditGeomRpgMode = function toggleEditGeomRpgMode(forceState = null)
   if (editGeomState.redrawMode) {
     editGeomState.redrawMode = false;
     clearDrawDraftLayers();
-    rebuildEditableGeometryHandles();
   }
+  const wasEraser = Boolean(editGeomState.eraserMode);
   const nextState = typeof forceState === 'boolean' ? forceState : !Boolean(editGeomState.rpgMode);
   editGeomState.rpgMode = nextState;
-  if (nextState) editGeomState.cadastreMode = false;
+  if (nextState) {
+    editGeomState.cadastreMode = false;
+    setVertexEraserVisualState(false);
+  }
+  if (wasEraser) rebuildEditableGeometryHandles();
 
   if (map) {
     map.getContainer().style.cursor = (editGeomState.rpgMode || editGeomState.cadastreMode) ? 'crosshair' : '';
@@ -2442,10 +2590,14 @@ window.toggleEditGeomCadastreMode = function toggleEditGeomCadastreMode() {
   if (editGeomState.redrawMode) {
     editGeomState.redrawMode = false;
     clearDrawDraftLayers();
-    rebuildEditableGeometryHandles();
   }
+  const wasEraser = Boolean(editGeomState.eraserMode);
   editGeomState.rpgMode = false;
   editGeomState.cadastreMode = !editGeomState.cadastreMode;
+  if (editGeomState.cadastreMode) {
+    setVertexEraserVisualState(false);
+  }
+  if (wasEraser) rebuildEditableGeometryHandles();
 
   if (map) {
     map.getContainer().style.cursor = editGeomState.cadastreMode ? 'crosshair' : '';
@@ -2525,7 +2677,8 @@ async function handleEditGeomRpgToggleAtPoint(latlng) {
             candidateGeom = clipped.geometry;
             detectedCulture = clipped.culture || '';
             nomCom = comGeo?.nom || '';
-            refLabel = `Forêt ${nomCom || comGeo?.code || ''}`.trim();
+            const cp = extractPrimaryPostalCode(comGeo, comGeo?.code);
+            refLabel = `Forêt ${nomCom || cp || comGeo?.code || ''}`.trim();
           }
         }
       } else {
@@ -2542,8 +2695,9 @@ async function handleEditGeomRpgToggleAtPoint(latlng) {
         }
         if (cadFeat?.properties) {
           nomCom = cadFeat.properties.nom_com || '';
+          const cp = cadFeat.properties.code_postal || getCachedPostalCode(cadFeat.properties.code_insee);
           const sub = cadFeat.properties.section ? ` (${cadFeat.properties.section} ${cadFeat.properties.numero})` : '';
-          refLabel = `PAC ${nomCom || cadFeat.properties.code_insee || ''}${sub}`.trim();
+          refLabel = `PAC ${nomCom || cp || cadFeat.properties.code_insee || ''}${sub}`.trim();
         }
       }
 
@@ -2696,6 +2850,7 @@ window.startRedrawInEditGeom = async function startRedrawInEditGeom() {
 
   editGeomState.rpgMode = false;
   editGeomState.cadastreMode = false;
+  setVertexEraserVisualState(false);
   editGeomState.redrawMode = true;
   selectionLayerGroup.clearLayers();
   drawVertices = [];
@@ -2726,6 +2881,7 @@ function applyRedrawToEditGeom() {
 }
 
 window.cancelGeometryEdit = function cancelGeometryEdit() {
+  setVertexEraserVisualState(false);
   editingIlotId = null;
   editGeomState = null;
   drawVertices = [];
@@ -2852,23 +3008,35 @@ function ensureFloatingCutoutBar() {
       </div>
     </div>
 
-    <button type="button" onclick="undoLastDrawVertex()"
+    <button type="button" data-cutout-bar-action="undo"
       class="px-2.5 py-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 transition">
       <i class="fa-solid fa-rotate-left mr-1"></i>Dernier point
     </button>
 
-    <button type="button" onclick="finishCutoutSplitParcel()"
+    <button type="button" data-cutout-bar-action="finish"
       class="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition">
       <i class="fa-solid fa-check"></i>
       <span>Extraire en nouvel îlot</span>
     </button>
 
-    <button type="button" onclick="cancelCutoutSplit()"
+    <button type="button" data-cutout-bar-action="cancel"
       class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600 text-slate-300 hover:text-white text-[11px] font-semibold transition">
       Annuler
     </button>
   `;
+
   L.DomEvent.disableClickPropagation(bar);
+  bar.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-cutout-bar-action]');
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const act = btn.getAttribute('data-cutout-bar-action');
+    if (act === 'undo') undoLastDrawVertex();
+    else if (act === 'finish') window.finishCutoutSplitParcel();
+    else if (act === 'cancel') window.cancelCutoutSplit();
+  });
+
   wrapper.appendChild(bar);
   floatingCutoutBarEl = bar;
   return bar;
@@ -3082,8 +3250,10 @@ window.finishCutoutSplitParcel = async function finishCutoutSplitParcel() {
 };
 
 // =========================================================================
-// 8. RENDU 3 PANES, POPUPS AVEC CIBLE GOOGLE MAPS & LISTE PAR COMMUNES
+// 8. RENDU 3 PANES, VUE NATIONALE MASTER (POINTS COLORÉS), POPUPS & LISTE
 // =========================================================================
+
+// Correctif A10 : propriété strictement déduite de user_id (jamais de l'e-mail libre)
 function getParcelDisplayInfo(p) {
   const cfg = STATUS_CONFIG[p.status] || STATUS_CONFIG.a_verifier;
   const isAdhesion = p.family === 'adhesion';
@@ -3091,12 +3261,13 @@ function getParcelDisplayInfo(p) {
   const admin = canAdminProject(pSlug);
 
   const owner = Boolean(
-    p.isOwner ||
-    (currentUser && p.user_id && p.user_id === currentUser.id) ||
-    (currentUser && currentUser.email && p.applicant?.email && p.applicant.email.toLowerCase() === currentUser.email.toLowerCase())
+    currentUser && (
+      (p.user_id && p.user_id === currentUser.id) ||
+      (p.isNewDraft && p.isOwner)
+    )
   );
 
-  const canSeePii = admin || (Boolean(currentUser) && owner);
+  const canSeePii = admin || owner;
   const canEdit = canUserEditParcel(p);
 
   const applicantName = p.applicant
@@ -3159,30 +3330,47 @@ function refreshDynamicAdminSubfilters() {
   const cultSelect = document.getElementById('ilot-culture-filter');
   if (!comSelect || !cultSelect) return;
 
-  const baseList = parcels.filter((p) => (uiState.showTrash ? p.deleted : !p.deleted));
+  const useNatOverview = Boolean(
+    isNationalMasterView &&
+    Array.isArray(nationalOverviewPoints) &&
+    nationalOverviewPoints.length > 0 &&
+    (!map || map.getZoom() < NATIONAL_VIEW_POLYGON_MIN_ZOOM)
+  );
+
   const comCounts = new Map();
   const cultCounts = new Map();
   const emptyCultLabel = isForetTheme() ? 'Sans peuplement' : 'Sans culture RPG';
 
-  baseList.forEach((p) => {
-    const c = p.commune || 'Non renseignée';
-    comCounts.set(c, (comCounts.get(c) || 0) + 1);
-    const cu = p.culture || emptyCultLabel;
-    cultCounts.set(cu, (cultCounts.get(cu) || 0) + 1);
-  });
+  let totalItems = 0;
+  if (useNatOverview) {
+    nationalOverviewPoints.forEach((pt) => {
+      totalItems += 1;
+      const c = pt.commune || 'Non renseignée';
+      comCounts.set(c, (comCounts.get(c) || 0) + 1);
+    });
+  } else {
+    const baseList = parcels.filter((p) => (uiState.showTrash ? p.deleted : (!p.deleted && !isNotamParcelExpiredClient(p))));
+    totalItems = baseList.length;
+    baseList.forEach((p) => {
+      const c = p.commune || 'Non renseignée';
+      comCounts.set(c, (comCounts.get(c) || 0) + 1);
+      const cu = p.culture || emptyCultLabel;
+      cultCounts.set(cu, (cultCounts.get(cu) || 0) + 1);
+    });
+  }
 
   const prevCom = uiState.communeFilter || 'all';
   const prevCult = uiState.cultureFilter || 'all';
 
   const sortedComs = Array.from(comCounts.entries()).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-  comSelect.innerHTML = `<option value="all">Toutes communes (${baseList.length})</option>` +
+  comSelect.innerHTML = `<option value="all">Toutes communes (${totalItems})</option>` +
     sortedComs.map(([name, n]) => `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${n})</option>`).join('');
   comSelect.value = comCounts.has(prevCom) ? prevCom : 'all';
   uiState.communeFilter = comSelect.value;
 
   const allCultTitle = isForetTheme() ? 'Toutes essences' : 'Toutes cultures';
   const sortedCults = Array.from(cultCounts.entries()).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-  cultSelect.innerHTML = `<option value="all">${allCultTitle} (${baseList.length})</option>` +
+  cultSelect.innerHTML = `<option value="all">${allCultTitle} (${totalItems})</option>` +
     sortedCults.map(([name, n]) => `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${n})</option>`).join('');
   cultSelect.value = cultCounts.has(prevCult) ? prevCult : 'all';
   uiState.cultureFilter = cultSelect.value;
@@ -3200,6 +3388,7 @@ function filterParcelsForDisplay() {
     if (!p) return false;
     if (activeSlug && p.projet_slug && p.projet_slug !== activeSlug) return false;
     if (p.status === 'interdiction' && !canAdminProject(p.projet_slug || activeSlug)) return false;
+    if (!p.deleted && isNotamParcelExpiredClient(p)) return false;
 
     const disp = getParcelDisplayInfo(p);
 
@@ -3254,7 +3443,6 @@ function filterParcelsForDisplay() {
   });
 }
 
-// Résultat du filtre : exclut systématiquement les zones rouges drone (V11)
 function updateFilteredSurfaceBoxUI(filteredList) {
   const countEl = document.getElementById('filtered-surface-count');
   const haEl = document.getElementById('filtered-surface-ha');
@@ -3263,7 +3451,7 @@ function updateFilteredSurfaceBoxUI(filteredList) {
 
   const countable = (filteredList || []).filter((p) => p && p.status !== 'interdiction');
   const count = countable.length;
-  const sumHa = countable.reduce((acc, p) => acc + (Number(p.surfaceHa) || 0), 0);
+  const sumHa = countable.reduce((acc, p) => acc + (Number(p.surfaceHa ?? p.surface_ha) || 0), 0);
 
   let filterLabel = 'Résultat du filtre';
   if (uiState.statusFilter && uiState.statusFilter !== 'all') {
@@ -3277,21 +3465,22 @@ function updateFilteredSurfaceBoxUI(filteredList) {
   haEl.textContent = formatHa(sumHa);
 }
 
+// Correctifs A1 & A13 : zéro onclick inline + tel: et mailto: strictement encodés
 function buildParcelPopupHtml(p) {
   const disp = getParcelDisplayInfo(p);
   const cfg = disp.statusConfig;
   const gps = buildParcelGpsInfo(p.geometry, p.projet_slug);
   const projObj = projectsBySlug.get(p.projet_slug) || activeProject;
   const cultLabel = (projObj?.theme === 'foret') ? 'Forêt' : 'RPG';
+  const safeId = escapeHtml(p.id);
 
-  // Bouton permanent Google Maps (icône cible) dans l'info-bulle carte
   const gmapsBtnHtml = gps.googleMapsLink
     ? `<a href="${escapeHtml(gps.googleMapsLink)}" target="_blank" rel="noopener noreferrer"
-          title="Ouvrir la position GPS dans Google Maps"
-          class="btn-gmaps-target px-2 py-0.5 shrink-0">
-         <i class="fa-solid fa-location-crosshairs text-sky-600 text-[11px]"></i>
-         <span>Maps</span>
-       </a>`
+        title="Ouvrir la position GPS dans Google Maps"
+        class="btn-gmaps-target px-2 py-0.5 shrink-0">
+        <i class="fa-solid fa-location-crosshairs text-sky-600 text-[11px]"></i>
+        <span>Maps</span>
+      </a>`
     : '';
 
   const nationalProjBadge = isNationalMasterView && projObj
@@ -3301,6 +3490,19 @@ function buildParcelPopupHtml(p) {
   let applicantSectionHtml = '';
   if (disp.isAdhesion && disp.canSeePii && p.applicant) {
     const appName = [p.applicant.prenom, p.applicant.nom].filter(Boolean).join(' ').trim() || p.applicant.name || '—';
+    const safeTelHref = sanitizeTelHref(p.applicant.phone);
+    const safeMailHref = sanitizeMailtoHref(p.applicant.email);
+    const phoneLine = p.applicant.phone
+      ? (safeTelHref
+        ? `<p class="text-emerald-900"><i class="fa-solid fa-phone text-[10px] mr-1 opacity-75"></i><a href="${escapeHtml(safeTelHref)}" class="underline font-semibold">${escapeHtml(p.applicant.phone)}</a></p>`
+        : `<p class="text-emerald-900"><i class="fa-solid fa-phone text-[10px] mr-1 opacity-75"></i>${escapeHtml(p.applicant.phone)}</p>`)
+      : '';
+    const emailLine = p.applicant.email
+      ? (safeMailHref && !isTestEmail(p.applicant.email)
+        ? `<p class="text-emerald-900 truncate"><i class="fa-solid fa-envelope text-[10px] mr-1 opacity-75"></i><a href="${escapeHtml(safeMailHref)}" class="underline">${escapeHtml(p.applicant.email)}</a></p>`
+        : `<p class="text-emerald-900 truncate"><i class="fa-solid fa-envelope text-[10px] mr-1 opacity-75"></i><span>${escapeHtml(p.applicant.email)}</span></p>`)
+      : '';
+
     applicantSectionHtml = `
       <div class="rounded-lg bg-emerald-50 border border-emerald-200 p-2 space-y-0.5 text-[11px]">
         <p class="font-bold text-emerald-950 flex items-center gap-1.5">
@@ -3308,8 +3510,8 @@ function buildParcelPopupHtml(p) {
           <span>${escapeHtml(appName)}</span>
         </p>
         ${p.applicant.exploitation ? `<p class="text-emerald-900"><i class="fa-solid fa-warehouse text-[10px] mr-1 opacity-75"></i>${escapeHtml(p.applicant.exploitation)}</p>` : ''}
-        ${p.applicant.phone ? `<p class="text-emerald-900"><i class="fa-solid fa-phone text-[10px] mr-1 opacity-75"></i><a href="tel:${escapeHtml(p.applicant.phone)}" class="underline font-semibold">${escapeHtml(p.applicant.phone)}</a></p>` : ''}
-        ${p.applicant.email ? `<p class="text-emerald-900 truncate"><i class="fa-solid fa-envelope text-[10px] mr-1 opacity-75"></i><a href="mailto:${escapeHtml(p.applicant.email)}" class="underline">${escapeHtml(p.applicant.email)}</a></p>` : ''}
+        ${phoneLine}
+        ${emailLine}
       </div>
     `;
   }
@@ -3323,11 +3525,11 @@ function buildParcelPopupHtml(p) {
   if (p.deleted && disp.canEdit) {
     actionsHtml = `
       <div class="grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-100">
-        <button type="button" onclick="restoreParcelFromTrash('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="restore" data-parcel-id="${safeId}"
           class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition">
           <i class="fa-solid fa-trash-arrow-up mr-1"></i>Restaurer
         </button>
-        <button type="button" onclick="hardDeleteParcel('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="hard-delete" data-parcel-id="${safeId}"
           class="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold transition">
           Supprimer
         </button>
@@ -3335,9 +3537,10 @@ function buildParcelPopupHtml(p) {
     `;
   } else if (disp.canEdit) {
     const canAdminThis = canAdminProject(p.projet_slug || getActiveProjectSlug());
-    const emailBtn = (canAdminThis && disp.isAdhesion && p.applicant?.email)
+    const canEmailConfirm = canAdminThis && disp.isAdhesion && p.applicant?.email && !isTestEmail(p.applicant.email);
+    const emailBtn = canEmailConfirm
       ? `
-        <button type="button" onclick="confirmAdhesionByEmail('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="confirm-email" data-parcel-id="${safeId}"
           class="col-span-3 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
           <i class="fa-solid fa-envelope-circle-check"></i>
           <span>Confirmer par e-mail à l'adhérent</span>
@@ -3347,17 +3550,17 @@ function buildParcelPopupHtml(p) {
 
     actionsHtml = `
       <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
-        <button type="button" onclick="openIlotModalById('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="open-modal" data-parcel-id="${safeId}"
           class="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center justify-center gap-1 transition">
           <i class="fa-solid fa-pen-to-square"></i>
           <span>Fiche</span>
         </button>
-        <button type="button" onclick="startEditParcelGeometry('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="edit-geom" data-parcel-id="${safeId}"
           class="px-2 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 transition">
           <i class="fa-solid fa-vector-square text-amber-600"></i>
           <span>Limites</span>
         </button>
-        <button type="button" onclick="startCutoutSplitParcel('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="cutout-split" data-parcel-id="${safeId}"
           title="Découper une partie en nouvel îlot"
           class="px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-600 text-indigo-800 hover:text-white text-[11px] font-bold flex items-center justify-center gap-1 transition">
           <i class="fa-solid fa-scissors"></i>
@@ -3367,10 +3570,9 @@ function buildParcelPopupHtml(p) {
       </div>
     `;
   } else if (isAdherent() && canDeclareOnActiveProject() && !adherentSelectionEnabled && isDeclarableProspectionParcel(p)) {
-    // Intégration native V15 : bouton « Déclarer » en 1 clic sur toute parcelle en Prospection (PC & Mobile)
     actionsHtml = `
       <div class="pt-2 border-t border-slate-100">
-        <button type="button" onclick="declareProspectionParcelById('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="declare-prosp" data-parcel-id="${safeId}"
           class="btn-popup-adh-declare w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm flex items-center justify-center gap-1.5 transition">
           <i class="fa-solid fa-file-signature"></i>
           <span>Déclarer</span>
@@ -3432,12 +3634,168 @@ function updateBatchBarUI() {
 }
 
 window.toggleBatchParcelId = function toggleBatchParcelId(parcelId) {
-  if (!isAdmin()) return;
+  if (!isAdmin() || !isValidSafeParcelId(parcelId)) return;
   if (batchSelectedIds.has(parcelId)) batchSelectedIds.delete(parcelId);
   else batchSelectedIds.add(parcelId);
   updateBatchBarUI();
   renderParcelsOnMapAndList();
 };
+
+// --- Rendu Vue nationale Master en points colorés (zoom < 13) ---
+function filterNationalOverviewPoints() {
+  const rawQuery = uiState.searchQuery.trim();
+  const statusFilter = uiState.statusFilter;
+  const comFilter = uiState.communeFilter || 'all';
+
+  return (nationalOverviewPoints || []).filter((pt) => {
+    if (!pt || !Number.isFinite(Number(pt.center_lat)) || !Number.isFinite(Number(pt.center_lng))) return false;
+
+    if (pt.status === 'interdiction' && !familyLayersState.interdictionVisible) return false;
+    if (pt.family === 'adhesion' && !familyLayersState.adhesionVisible) return false;
+    if (pt.family === 'prospection' && pt.status !== 'interdiction' && !familyLayersState.prospectionVisible) return false;
+
+    if (statusFilter === 'family:prospection' && pt.family !== 'prospection') return false;
+    if (statusFilter === 'family:adhesion' && pt.family !== 'adhesion') return false;
+    if (
+      statusFilter !== 'all' &&
+      statusFilter !== 'family:prospection' &&
+      statusFilter !== 'family:adhesion' &&
+      statusFilter !== 'mine' &&
+      pt.status !== statusFilter
+    ) {
+      return false;
+    }
+
+    if (comFilter !== 'all' && (pt.commune || 'Non renseignée') !== comFilter) return false;
+
+    if (!rawQuery) return true;
+    const projName = projectsBySlug.get(pt.projet_slug)?.nom || pt.projet_slug || '';
+    const stLabel = STATUS_CONFIG[pt.status]?.label || pt.status || '';
+    const haystack = normalizeSearchText(`${projName} ${pt.commune || ''} ${stLabel}`);
+    return matchesMultiCriteriaQuery(haystack, rawQuery);
+  });
+}
+
+function renderNationalOverviewPointsOnMap() {
+  if (!nationalPointsLayerGroup || !map) return;
+  nationalPointsLayerGroup.clearLayers();
+
+  const filteredPts = filterNationalOverviewPoints();
+  const z = map.getZoom();
+  const dotRadius = z <= 6 ? 4.5 : (z <= 8 ? 5.5 : (z <= 10 ? 6.5 : 7.5));
+
+  const visibleCountEl = document.getElementById('ilots-visible-count');
+  if (visibleCountEl) {
+    visibleCountEl.textContent = String(filteredPts.filter((x) => x.status !== 'interdiction').length);
+  }
+  updateFilteredSurfaceBoxUI(filteredPts);
+  updateBatchBarUI();
+
+  filteredPts.forEach((pt) => {
+    const cfg = STATUS_CONFIG[pt.status] || STATUS_CONFIG.a_verifier;
+    const lat = Number(pt.center_lat);
+    const lng = Number(pt.center_lng);
+    const projObj = projectsBySlug.get(pt.projet_slug);
+    const projName = projObj?.nom || pt.projet_slug || 'Projet';
+    const surfLabel = pt.status === 'interdiction' ? 'Zone UAS' : formatHa(pt.surface_ha);
+
+    const marker = L.circleMarker([lat, lng], {
+      renderer: nationalCanvasRenderer || undefined,
+      pane: 'nationalPointsPane',
+      radius: dotRadius,
+      color: '#ffffff',
+      weight: 1.3,
+      fillColor: cfg.color,
+      fillOpacity: 0.92
+    });
+
+    marker.bindTooltip(
+      `${escapeHtml(projName)} · ${escapeHtml(pt.commune || 'Îlot')} · ${escapeHtml(cfg.label)} (${escapeHtml(surfLabel)})`,
+      { sticky: true, className: 'ilot-map-tooltip' }
+    );
+
+    marker.on('click', (ev) => {
+      L.DomEvent.stopPropagation(ev);
+      const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+      const popupHtml = buildDraggablePopupHtml(
+        `<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${cfg.color}"></span><span class="truncate">${escapeHtml(projName)}</span>`,
+        `
+          <div class="p-3 space-y-2 text-xs text-slate-700">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${cfg.badgeBg}">${escapeHtml(cfg.label)}</span>
+              <span class="font-extrabold text-slate-900">${escapeHtml(surfLabel)}</span>
+            </div>
+            ${pt.commune ? `<p class="text-[11px]"><span class="text-slate-400">Commune :</span> <strong>${escapeHtml(pt.commune)}</strong></p>` : ''}
+            <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100">
+              <button type="button" data-nat-action="zoom-point" data-lat="${lat.toFixed(6)}" data-lng="${lng.toFixed(6)}"
+                class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition">
+                <i class="fa-solid fa-magnifying-glass-plus mr-1"></i>Voir polygone
+              </button>
+              <button type="button" data-nat-action="open-project" data-projet-slug="${escapeHtml(pt.projet_slug || '')}"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition">
+                Ouvrir projet
+              </button>
+            </div>
+            <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer" class="btn-gmaps-target w-full py-1 px-2">
+              <i class="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i><span>Google Maps</span>
+            </a>
+          </div>
+        `
+      );
+      L.popup({ autoPan: true }).setLatLng([lat, lng]).setContent(popupHtml).openOn(map);
+    });
+
+    nationalPointsLayerGroup.addLayer(marker);
+  });
+
+  // Liste latérale synthétique par Projet en Vue nationale dézoomée
+  const container = document.getElementById('ilots-list-container');
+  if (!container) return;
+  if (filteredPts.length === 0) {
+    container.innerHTML = `
+      <div class="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center space-y-1">
+        <i class="fa-solid fa-earth-europe text-slate-300 text-xl"></i>
+        <p class="text-xs font-semibold text-slate-600">Aucun point dans ce filtre national</p>
+        <p class="text-[11px] text-slate-400">Zoomez au niveau ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}+ sur un secteur pour afficher ses polygones détaillés.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const byProj = new Map();
+  filteredPts.forEach((pt) => {
+    const slug = pt.projet_slug || 'autoroute-pluie';
+    if (!byProj.has(slug)) byProj.set(slug, []);
+    byProj.get(slug).push(pt);
+  });
+
+  container.innerHTML = Array.from(byProj.entries()).map(([slug, items]) => {
+    const proj = projectsBySlug.get(slug);
+    const projName = proj?.nom || slug;
+    const sumHa = items.reduce((acc, it) => acc + (it.status === 'interdiction' ? 0 : (Number(it.surface_ha) || 0)), 0);
+    return `
+      <div class="rounded-xl border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(projName)}</p>
+            <p class="text-[10px] text-slate-500">${items.filter((x) => x.status !== 'interdiction').length} îlot(s) · Zoomez ≥ ${NATIONAL_VIEW_POLYGON_MIN_ZOOM} pour les polygones</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-800 font-extrabold text-[11px] shrink-0">${escapeHtml(formatHa(sumHa))}</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-nat-action="zoom-point" data-lat="${Number(items[0].center_lat).toFixed(6)}" data-lng="${Number(items[0].center_lng).toFixed(6)}"
+            class="flex-1 py-1 px-2 rounded-lg bg-sky-50 hover:bg-sky-600 text-sky-800 hover:text-white border border-sky-200 text-[10px] font-bold transition">
+            Zoomer (polygones)
+          </button>
+          <button type="button" data-nat-action="open-project" data-projet-slug="${escapeHtml(slug)}"
+            class="flex-1 py-1 px-2 rounded-lg bg-slate-900 hover:bg-emerald-600 text-white text-[10px] font-bold transition">
+            Ouvrir ce projet
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
 
 function renderParcelsOnMapAndList() {
   if (!prospectionLayerGroup || !adhesionLayerGroup || !interdictionLayerGroup) return;
@@ -3449,6 +3807,13 @@ function renderParcelsOnMapAndList() {
   prospectionLayerGroup.clearLayers();
   interdictionLayerGroup.clearLayers();
   adhesionLayerGroup.clearLayers();
+  nationalPointsLayerGroup?.clearLayers();
+
+  // Vue nationale Master dézoomée (< zoom 13) : affichage exclusif en points colorés ultra-légers
+  if (isNationalMasterView && !uiState.showTrash && map && map.getZoom() < NATIONAL_VIEW_POLYGON_MIN_ZOOM) {
+    renderNationalOverviewPointsOnMap();
+    return;
+  }
 
   const filtered = filterParcelsForDisplay();
   const sidebarList = isAdherent()
@@ -3462,6 +3827,7 @@ function renderParcelsOnMapAndList() {
   }
 
   updateFilteredSurfaceBoxUI(isAdherent() ? sidebarList : filtered);
+  updateGlobalSurfacesUI();
   updateBatchBarUI();
 
   filtered.forEach((p) => {
@@ -3543,28 +3909,30 @@ function renderParcelsOnMapAndList() {
   renderSidebarIlotsList(sidebarList);
 }
 
+// Correctif A1 : zéro onclick inline dans les cartes de la liste latérale
 function buildIlotListCardHtml(p) {
   const disp = getParcelDisplayInfo(p);
   const cfg = disp.statusConfig;
   const isMergeSelected = currentTool === 'merge' && mergeSelectedIds.has(p.id);
   const isBatchChecked = isAdmin() && batchSelectMode && batchSelectedIds.has(p.id);
   const cultIcon = isForetTheme() ? 'fa-tree' : 'fa-wheat-awn';
+  const safeId = escapeHtml(p.id);
 
   const batchCheckboxHtml = (isAdmin() && batchSelectMode)
     ? `<input type="checkbox" ${isBatchChecked ? 'checked' : ''}
-         onclick="event.stopPropagation(); toggleBatchParcelId('${escapeHtml(p.id)}')"
-         class="rounded text-sky-600 focus:ring-sky-500 mt-0.5 shrink-0 cursor-pointer" />`
+        data-parcel-batch-chk="${safeId}"
+        class="rounded text-sky-600 focus:ring-sky-500 mt-0.5 shrink-0 cursor-pointer" />`
     : '';
 
   const editButtonsHtml = (!p.deleted && disp.canEdit)
     ? `
-      <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
-        <button type="button" onclick="openIlotModalById('${escapeHtml(p.id)}')"
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" data-parcel-action="open-modal" data-parcel-id="${safeId}"
           title="Ouvrir la fiche de l'îlot"
           class="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-900 text-slate-700 hover:text-white text-[10px] font-bold transition">
           Fiche
         </button>
-        <button type="button" onclick="startEditParcelGeometry('${escapeHtml(p.id)}')"
+        <button type="button" data-parcel-action="edit-geom" data-parcel-id="${safeId}"
           title="Modifier les limites géométriques"
           class="px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-slate-950 border border-amber-200 text-[10px] font-bold transition">
           Limites
@@ -3573,8 +3941,8 @@ function buildIlotListCardHtml(p) {
     `
     : (p.deleted && disp.canEdit
       ? `
-        <div class="flex items-center gap-1 shrink-0" onclick="event.stopPropagation()">
-          <button type="button" onclick="restoreParcelFromTrash('${escapeHtml(p.id)}')"
+        <div class="flex items-center gap-1 shrink-0">
+          <button type="button" data-parcel-action="restore" data-parcel-id="${safeId}"
             class="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold transition">
             Restaurer
           </button>
@@ -3589,8 +3957,8 @@ function buildIlotListCardHtml(p) {
   const surfStr = p.status === 'interdiction' ? 'Zone UAS' : formatHa(p.surfaceHa);
 
   return `
-    <div onclick="zoomToParcelById('${escapeHtml(p.id)}')"
-         class="rounded-xl border ${highlightBorder} p-2.5 shadow-2xs cursor-pointer transition space-y-1.5">
+    <div data-parcel-action="zoom" data-parcel-id="${safeId}"
+      class="rounded-xl border ${highlightBorder} p-2.5 shadow-2xs cursor-pointer transition space-y-1.5">
       <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           ${batchCheckboxHtml}
@@ -3670,7 +4038,7 @@ function renderSidebarIlotsList(filtered) {
 
     return `
       <details data-commune-folder="${escapeHtml(communeName)}" ${isOpen ? 'open' : ''}
-               class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        class="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <summary class="px-3 py-2 bg-white hover:bg-slate-100 cursor-pointer flex items-center justify-between gap-2 select-none transition">
           <div class="flex items-center gap-2 min-w-0">
             <i class="fa-solid fa-folder text-amber-500 text-xs shrink-0"></i>
@@ -3699,6 +4067,7 @@ function renderSidebarIlotsList(filtered) {
 }
 
 window.zoomToParcelById = function zoomToParcelById(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const p = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!p?.geometry || !map) return;
 
@@ -3727,7 +4096,7 @@ window.zoomToParcelById = function zoomToParcelById(parcelId) {
 };
 
 // =========================================================================
-// 9. MODALE DEMANDE D'ADHÉSION & SYNCHRO TÉLÉPHONE -> PROFIL (SANS FORMSPREE)
+// 9. MODALE DEMANDE D'ADHÉSION & SYNCHRO TÉLÉPHONE -> PROFIL
 // =========================================================================
 function detectAdhesionFormProfileChanges() {
   if (!isAdherent() || !currentUser) return { changed: false, phoneChanged: false };
@@ -3883,7 +4252,7 @@ async function detectRpgForAdhesionModal(silent = false) {
       if (!silent || !cultureInput.value.trim()) {
         cultureInput.value = det.formattedString;
       }
-      if (!silent) showToast(` Détecté : ${det.formattedString}`, 'success');
+      if (!silent) showToast(`Détecté : ${det.formattedString}`, 'success');
     } else if (!silent) {
       showToast('Aucun référentiel RPG / BD Forêt déclaré sur cette emprise.', 'info');
     }
@@ -3912,7 +4281,10 @@ async function submitAdhesionRequestForm(e) {
   const nom = (document.getElementById('adh-form-nom')?.value || '').trim();
   const exploitation = (document.getElementById('adh-form-exploitation')?.value || '').trim();
   const phone = (document.getElementById('adh-form-phone')?.value || '').trim();
-  const email = (document.getElementById('adh-form-email')?.value || '').trim().toLowerCase();
+  // En mode Adhérent, l'e-mail est toujours verrouillé sur l'e-mail authentifié du compte (A10)
+  const email = (isAdherent() && currentUser.email)
+    ? currentUser.email.trim().toLowerCase()
+    : (document.getElementById('adh-form-email')?.value || '').trim().toLowerCase();
   const dateStr = todayDateStr();
   const rawCulture = (document.getElementById('adh-form-culture')?.value || '').trim();
   const culture = rawCulture ? normalizeCultureFormatB(rawCulture) : '';
@@ -3994,7 +4366,7 @@ async function submitAdhesionRequestForm(e) {
 }
 
 // =========================================================================
-// 10. MODALE FICHE ÎLOT (BOUTON CIBLE GOOGLE MAPS, VERROUS ADHÉRENT & MAILTO)
+// 10. MODALE FICHE ÎLOT (GOOGLE MAPS, BOUTON NOTAM, A10 & MAILTO A13)
 // =========================================================================
 function populateAdminMemberSelect(selectedUid = '') {
   const sel = document.getElementById('ilot-admin-member-select');
@@ -4002,7 +4374,8 @@ function populateAdminMemberSelect(selectedUid = '') {
   const members = getKnownAdherentDirectory().filter((m) => m.role === 'adherent' || m.user_id === selectedUid);
   sel.innerHTML = '<option value="">— Choisir un adhérent inscrit ou saisir ses coordonnées ci-dessous —</option>' +
     members.map((m) => {
-      const comPart = m.commune ? ` · ${m.commune}` : '';
+      const comDisp = m.commune ? formatCommuneWithCp(m.commune, '', m.commune_insee) : '';
+      const comPart = comDisp ? ` · ${comDisp}` : '';
       const mailPart = m.email ? ` (${m.email})` : '';
       return `<option value="${escapeHtml(m.user_id)}">${escapeHtml(m.name)}${escapeHtml(comPart)}${escapeHtml(mailPart)}</option>`;
     }).join('');
@@ -4017,6 +4390,7 @@ function syncIlotModalFamilyFields(statusVal, canAdm = isAdmin()) {
 }
 
 window.openIlotModalById = function openIlotModalById(parcelId) {
+  if (!isValidSafeParcelId(parcelId)) return;
   const p = parcelsById.get(parcelId) || adherentOwnParcels.find((x) => x.id === parcelId);
   if (!p) return;
   if (!canUserEditParcel(p)) {
@@ -4031,6 +4405,7 @@ async function openIlotModalWithObject(parcel) {
   currentModalDraftParcel = JSON.parse(JSON.stringify(parcel));
 
   const pSlug = parcel.projet_slug || getActiveProjectSlug();
+  const projObj = projectsBySlug.get(pSlug) || activeProject;
   const admin = canAdminProject(pSlug);
   const adh = !admin;
 
@@ -4041,9 +4416,8 @@ async function openIlotModalWithObject(parcel) {
   const disp = getParcelDisplayInfo(parcel);
   const cfg = STATUS_CONFIG[parcel.status] || STATUS_CONFIG.a_verifier;
   const isAdhesion = parcel.family === 'adhesion';
-  const foret = (projectsBySlug.get(pSlug)?.theme || activeProject?.theme) === 'foret';
+  const foret = (projObj?.theme) === 'foret';
 
-  // En-tête + Bouton permanent Google Maps (logo cible)
   const dot = document.getElementById('ilot-modal-color-dot');
   const titleEl = document.getElementById('ilot-modal-title');
   const subEl = document.getElementById('ilot-modal-subtitle');
@@ -4064,7 +4438,14 @@ async function openIlotModalWithObject(parcel) {
     }
   }
 
-  // Adaptation libellés Culture RPG vs Peuplement BD Forêt v2
+  // Bouton « Vérifier NOTAM Drone » dans la Fiche Îlot (Admin du projet & drone activé)
+  const btnCheckNotam = document.getElementById('btn-ilot-check-notam');
+  if (btnCheckNotam) {
+    const showNotamBtn = Boolean(admin && projObj?.ui_options?.drone_enabled !== false && parcel.geometry);
+    btnCheckNotam.classList.toggle('hidden', !showNotamBtn);
+    btnCheckNotam.classList.toggle('flex', showNotamBtn);
+  }
+
   const lblCult = document.getElementById('lbl-ilot-culture');
   const iconAssoc = document.getElementById('icon-ilot-associer');
   const lblAssoc = document.getElementById('lbl-ilot-associer');
@@ -4072,7 +4453,6 @@ async function openIlotModalWithObject(parcel) {
   if (iconAssoc) iconAssoc.className = `fa-solid ${foret ? 'fa-tree' : 'fa-wheat-awn'}`;
   if (lblAssoc) lblAssoc.textContent = foret ? 'Associer Forêt' : 'Associer RPG';
 
-  // Bandeau d'information Adhérent (sauvegarde sans perte de statut validé — V8)
   const warnBox = document.getElementById('ilot-adherent-edit-warning');
   if (warnBox) {
     if (adh) {
@@ -4088,7 +4468,7 @@ async function openIlotModalWithObject(parcel) {
 
   document.getElementById('ilot-id').value = parcel.id || '';
   document.getElementById('ilot-name').value = isAdhesion ? (disp.title || parcel.dateStr || '.') : (parcel.name || '.');
-  document.getElementById('ilot-date').value = adh ? formatToDateStr(parcel.dateStr) : formatToDateStr(parcel.dateStr);
+  document.getElementById('ilot-date').value = formatToDateStr(parcel.dateStr);
   document.getElementById('ilot-commune').value = parcel.commune || '';
   document.getElementById('ilot-cadastre-ref').value = parcel.cadastreRef || '';
   document.getElementById('ilot-surface-ha').value = parcel.status === 'interdiction' ? '0.00' : Number(parcel.surfaceHa || 0).toFixed(2);
@@ -4132,7 +4512,6 @@ async function openIlotModalWithObject(parcel) {
   document.getElementById('ilot-chk-aero').checked = Boolean(parcel.checklist?.aero);
   document.getElementById('ilot-note').value = parcel.note || '';
 
-  // Verrouillage des champs réservés Admin lorsque la fiche est ouverte par l'Adhérent
   const lockReadonlyIds = [
     'ilot-name', 'ilot-date', 'ilot-commune', 'ilot-cadastre-ref',
     'ilot-app-prenom', 'ilot-app-nom', 'ilot-app-exploitation', 'ilot-app-phone', 'ilot-app-email'
@@ -4184,7 +4563,7 @@ async function handleIlotFormSubmit(e) {
   const pSlug = currentModalDraftParcel.projet_slug || getActiveProjectSlug() || 'autoroute-pluie';
   const admin = canAdminProject(pSlug);
 
-  // Cas 1 : Sauvegarde Adhérent (conserve le statut validé/opérationnel et notifie la messagerie interne si nouvelle note)
+  // Cas 1 : Sauvegarde Adhérent (conserve le statut validé/opérationnel et notifie la messagerie si note modifiée)
   if (!admin) {
     const ilotId = (document.getElementById('ilot-id')?.value || '').trim();
     const parcel = parcelsById.get(ilotId) || adherentOwnParcels.find((p) => p.id === ilotId);
@@ -4237,7 +4616,7 @@ async function handleIlotFormSubmit(e) {
     return;
   }
 
-  // Cas 2 : Sauvegarde Admin / Master
+  // Cas 2 : Sauvegarde Admin / Master (rattachement strict sans homonyme — A10)
   const previousStatus = currentModalDraftParcel.status;
   const selectedStatus = document.getElementById('ilot-status')?.value || 'a_verifier';
   const family = getStatusFamily(selectedStatus);
@@ -4257,10 +4636,7 @@ async function handleIlotFormSubmit(e) {
   if (family === 'adhesion') {
     const matchedAccount = resolveMatchingAdherentAccount({
       linkedUserId: explicitLinkedUid,
-      email,
-      prenom,
-      nom,
-      rawName: rawNameInput
+      email
     });
     if (matchedAccount?.user_id) {
       resolvedOwnerUid = matchedAccount.user_id;
@@ -4294,6 +4670,7 @@ async function handleIlotFormSubmit(e) {
 
   const updatedParcel = {
     ...currentModalDraftParcel,
+    id: sanitizeSafeParcelId(currentModalDraftParcel.id, family === 'adhesion' ? 'adh' : 'ilot'),
     projet_slug: pSlug,
     isNewDraft: false,
     user_id: resolvedOwnerUid,
@@ -4315,15 +4692,15 @@ async function handleIlotFormSubmit(e) {
 
   const contactInfo = family === 'adhesion'
     ? {
-        user_id: resolvedOwnerUid,
-        prenom,
-        nom,
-        name: fullApplicantName || (rawNameInput !== '.' ? rawNameInput : ''),
-        exploitation,
-        phone,
-        email,
-        submitted_at: currentModalDraftParcel.applicant?.submitted_at || dateStrToTimestamptz(dateStr)
-      }
+      user_id: resolvedOwnerUid,
+      prenom,
+      nom,
+      name: fullApplicantName || (rawNameInput !== '.' ? rawNameInput : ''),
+      exploitation,
+      phone,
+      email,
+      submitted_at: currentModalDraftParcel.applicant?.submitted_at || dateStrToTimestamptz(dateStr)
+    }
     : null;
 
   const saveBtn = document.getElementById('btn-ilot-save');
@@ -4344,7 +4721,7 @@ async function handleIlotFormSubmit(e) {
   await fetchParcelsFromCloud(true);
 }
 
-// Confirmation par e-mail direct à l'adhérent (mailto: conservé, multi-projets)
+// Confirmation par e-mail direct à l'adhérent (encodage strict A13 + exclusion @casdar.test)
 window.confirmAdhesionByEmail = function confirmAdhesionByEmail(parcelId = null) {
   const modalOpen = !document.getElementById('modal-ilot')?.classList.contains('hidden');
   const activeModalId = (document.getElementById('ilot-id')?.value || '').trim();
@@ -4367,12 +4744,18 @@ window.confirmAdhesionByEmail = function confirmAdhesionByEmail(parcelId = null)
     return;
   }
 
-  const email = useModalFields
+  const rawEmail = useModalFields
     ? (document.getElementById('ilot-app-email')?.value || '').trim()
     : (storedParcel?.applicant?.email || '').trim();
+  const cleanEmail = rawEmail.replace(/[\r\n?&]/g, '').trim();
 
-  if (!email) {
-    showToast("Aucune adresse e-mail n'est renseignée pour cet adhérent.", 'warning');
+  if (!cleanEmail || !/^[^\s@?&]+@[^\s@?&]+\.[^\s@?&]+$/.test(cleanEmail)) {
+    showToast("Aucune adresse e-mail valide n'est renseignée pour cet adhérent.", 'warning');
+    return;
+  }
+
+  if (isTestEmail(cleanEmail)) {
+    showToast('Adresse de test (@casdar.test) : aucun e-mail externe envoyé.', 'info', 4000);
     return;
   }
 
@@ -4424,12 +4807,86 @@ window.confirmAdhesionByEmail = function confirmAdhesionByEmail(parcelId = null)
     `L'équipe d'animation CASDAR Project (${projName})`
   ];
 
-  window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines.join('\r\n'))}`;
+  window.location.href = `mailto:${encodeURIComponent(cleanEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyLines.join('\r\n'))}`;
 };
 
 // =========================================================================
-// 11. ROUTEURS DE CLICS CARTE & INITIALISATION DU MODULE 04
+// 11. DÉLÉGATION D'ACTIONS PARCELLAIRES (A1), ROUTEURS CARTE & INIT 04
 // =========================================================================
+function initDelegatedParcelAndNationalActions() {
+  if (document._casdarParcelActionsBound) return;
+  document._casdarParcelActionsBound = true;
+
+  // Phase de capture : traverse L.DomEvent.disableClickPropagation des popups Leaflet
+  document.addEventListener('click', (ev) => {
+    // 1. Cases à cocher du mode Sélection en lot dans la liste latérale
+    const batchChk = ev.target?.closest?.('[data-parcel-batch-chk]');
+    if (batchChk) {
+      ev.stopPropagation();
+      const pid = batchChk.getAttribute('data-parcel-batch-chk') || '';
+      if (isValidSafeParcelId(pid)) window.toggleBatchParcelId(pid);
+      return;
+    }
+
+    // 2. Actions de la Vue nationale Master (zoom sur point coloré ou ouverture du projet)
+    const natBtn = ev.target?.closest?.('[data-nat-action]');
+    if (natBtn) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const natAct = natBtn.getAttribute('data-nat-action');
+      if (natAct === 'zoom-point' && map) {
+        const lat = parseFloat(natBtn.getAttribute('data-lat') || '');
+        const lng = parseFloat(natBtn.getAttribute('data-lng') || '');
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          map.closePopup();
+          closeMobileSidebar();
+          map.setView([lat, lng], Math.max(NATIONAL_VIEW_POLYGON_MIN_ZOOM + 2, 15), { animate: true });
+        }
+      } else if (natAct === 'open-project') {
+        const slug = natBtn.getAttribute('data-projet-slug') || '';
+        if (isValidProjectSlug(slug) && typeof window.selectAndActivateProject === 'function') {
+          map?.closePopup();
+          closeMobileSidebar();
+          window.selectAndActivateProject(slug, { closeWelcome: true, fitProject: true });
+        }
+      }
+      return;
+    }
+
+    // 3. Laisser passer tout clic sur un lien hypertexte réel (Google Maps, tel:, mailto:)
+    if (ev.target?.closest?.('a[href]')) return;
+
+    // 4. Actions parcellaires déléguées (popups carte & cartes de la liste latérale)
+    const actionEl = ev.target?.closest?.('[data-parcel-action]');
+    if (!actionEl) return;
+
+    const action = actionEl.getAttribute('data-parcel-action');
+    const pid = actionEl.getAttribute('data-parcel-id') || '';
+    if (!action || !isValidSafeParcelId(pid)) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    if (action === 'zoom') {
+      window.zoomToParcelById(pid);
+    } else if (action === 'open-modal') {
+      window.openIlotModalById(pid);
+    } else if (action === 'edit-geom') {
+      window.startEditParcelGeometry(pid);
+    } else if (action === 'cutout-split') {
+      window.startCutoutSplitParcel(pid);
+    } else if (action === 'declare-prosp') {
+      window.declareProspectionParcelById(pid);
+    } else if (action === 'confirm-email') {
+      window.confirmAdhesionByEmail(pid);
+    } else if (action === 'restore') {
+      if (typeof window.restoreParcelFromTrash === 'function') window.restoreParcelFromTrash(pid);
+    } else if (action === 'hard-delete') {
+      if (typeof window.hardDeleteParcel === 'function') window.hardDeleteParcel(pid);
+    }
+  }, true);
+}
+
 function handleToolsMapClick(e) {
   if (!e?.latlng) return;
   clearMyParcelsHighlight();
@@ -4440,6 +4897,9 @@ function handleToolsMapClick(e) {
   }
 
   if (currentTool === 'edit_geom' && editGeomState) {
+    if (editGeomState.eraserMode) {
+      return;
+    }
     if (editGeomState.redrawMode) {
       addDrawVertex(e.latlng);
       return;
@@ -4478,7 +4938,6 @@ function handleToolsMapClick(e) {
       return;
     }
 
-    // En mode Infos Adhérent : si la couche RPG ou BD Forêt v2 est cochée, proposer l'aperçu + bouton Déclarer
     if (
       !currentTool &&
       measureMode === null &&
@@ -4514,6 +4973,7 @@ function handleToolsMapDblClick(e) {
 }
 
 function initModule04ToolsAndDeclarations() {
+  initDelegatedParcelAndNationalActions();
   attachDateInputFormatter(document.getElementById('ilot-date'));
 
   if (map) {
@@ -4642,6 +5102,7 @@ function initModule04ToolsAndDeclarations() {
   document.getElementById('btn-edit-geom-save')?.addEventListener('click', () => window.saveGeometryEdit());
   document.getElementById('btn-edit-geom-redraw')?.addEventListener('click', () => window.startRedrawInEditGeom());
   document.getElementById('btn-admin-edit-geom-rpg')?.addEventListener('click', () => window.toggleEditGeomRpgMode());
+  document.getElementById('btn-admin-edit-geom-eraser')?.addEventListener('click', () => window.toggleEditGeomVertexEraser());
   document.getElementById('btn-edit-geom-cutout')?.addEventListener('click', () => window.switchEditBarToCutoutSplit());
 
   document.getElementById('btn-cutout-finish')?.addEventListener('click', () => window.finishCutoutSplitParcel());
