@@ -1,7 +1,7 @@
 // =========================================================================
-// CASDAR PROJECT — MODULE 03 : AUTHENTIFICATION SUPABASE (PKCE), TURNSTILE,
-// RÉINITIALISATION SÉCURISÉE (A9), RÔLES & PROJETS AUTORISÉS (A8/A10),
-// MON PROFIL (CODE POSTAL) & ÉDITEUR DE PROJETS SANS CONFIG LOCALSTORAGE (A4)
+// CASDAR PROJECT — MODULE 03 : AUTHENTIFICATION SUPABASE (PKCE), TURNSTILE
+// SANS BOUCLE FANTÔME, RÉINITIALISATION VERROUILLÉE (A9), RÔLES & DERNIÈRE
+// CONNEXION MASTER (003), MON PROFIL (CODE POSTAL) & ÉDITEUR DE PROJETS
 // =========================================================================
 
 let initialSessionBootstrapped = false;
@@ -12,7 +12,22 @@ const RECOVERY_PENDING_STORAGE_KEY = 'casdar_pending_pwd_recovery';
 let recoveryLockActive = false;
 let isSubmittingRecoveryPassword = false;
 
-// 1. Capture précoce avant que Supabase createClient() ne nettoie l'URL (?code= / #type=recovery)
+// État brouillon interne de l'Éditeur de Projets (Admin / Master)
+let projEditorDraft = {
+  isNew: false,
+  originalSlug: '',
+  quickZooms: [],
+  axisWaypoints: [],
+  communeEnvelopeList: [],
+  polygonGeojson: null,
+  bounds: null
+};
+let allProfilesDirectoryCache = [];
+
+const PROFILS_SAFE_COLUMNS =
+  'user_id, email, prenom, nom, telephone, exploitation, commune, commune_insee, role, projets_autorises, receive_daily_digest, created_at, updated_at';
+
+// Capture précoce du signal de réinitialisation avant que Supabase createClient() ne nettoie l'URL
 (function captureInitialRecoveryUrlSignal() {
   try {
     const searchParams = new URLSearchParams(window.location.search || '');
@@ -36,7 +51,7 @@ let isSubmittingRecoveryPassword = false;
   } catch (_) { /* ignore */ }
 })();
 
-// 2. Lecture du claim JWT amr (Authentication Methods References) : détecte "recovery" même en PKCE ou après F5
+// Lecture du claim JWT amr (Authentication Methods References) pour identifier une session "recovery"
 function isRecoveryJwtSession(session) {
   const token = session?.access_token;
   if (!token || typeof token !== 'string') return false;
@@ -54,7 +69,6 @@ function isRecoveryJwtSession(session) {
     const payload = JSON.parse(jsonPayload);
     if (!Array.isArray(payload?.amr) || payload.amr.length === 0) return false;
 
-    // On examine la méthode d'authentification la plus récente de la session
     let latestMethod = '';
     let latestTs = -1;
     payload.amr.forEach((entry) => {
@@ -99,20 +113,21 @@ function cleanRecoveryParamsFromUrl() {
   } catch (_) { /* ignore */ }
 }
 
-// État brouillon interne de l'Éditeur de Projets (Admin / Master)
-let projEditorDraft = {
-  isNew: false,
-  originalSlug: '',
-  quickZooms: [],
-  axisWaypoints: [],
-  communeEnvelopeList: [],
-  polygonGeojson: null,
-  bounds: null
-};
-let allProfilesDirectoryCache = [];
-
-const PROFILS_SAFE_COLUMNS =
-  'user_id, email, prenom, nom, telephone, exploitation, commune, commune_insee, role, projets_autorises, receive_daily_digest, created_at, updated_at';
+function formatLastSignInFr(isoStr) {
+  if (!isoStr) return 'Jamais connecté';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return 'Jamais connecté';
+  const datePart = d.toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric'
+  });
+  const timePart = d.toLocaleTimeString('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+  return `${datePart} à ${timePart}`;
+}
 
 // =========================================================================
 // 1. UTILITAIRES D'IDENTITÉ & ANNUAIRE ADHÉRENTS (SANS HOMONYMES — A10)
@@ -188,7 +203,6 @@ function getKnownAdherentDirectory() {
 }
 
 // Correctif A10 : aucun rapprochement automatique sur nom/prénom homonyme
-// Seuls un user_id explicite ou une correspondance d'e-mail exacte sont retenus
 function resolveMatchingAdherentAccount({ linkedUserId = '', email = '' } = {}) {
   const directory = getKnownAdherentDirectory();
   if (linkedUserId) {
@@ -453,7 +467,7 @@ function ensurePasswordRecoveryModalInjected() {
 
       <form id="form-password-recovery" class="p-5 space-y-3.5 text-xs">
         <p class="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 leading-snug">
-          Pour votre sécurité, l'accès au portail est bloqué tant que votre nouveau mot de passe (<strong>8 caractères minimum</strong>, 12+ recommandés pour un compte Équipe) n'est pas enregistré. Une fois validé, cette session temporaire sera fermée pour vous reconnecter proprement.
+          Pour votre sécurité, l'accès au portail est verrouillé tant que votre nouveau mot de passe (<strong>8 caractères minimum</strong>, 12+ recommandés pour un compte Équipe) n'est pas enregistré. Une fois validé, cette session temporaire sera fermée pour vous reconnecter proprement.
         </p>
 
         <div>
@@ -588,7 +602,6 @@ function openPasswordRecoveryModal(emailHint = '') {
     subEl.textContent = mail ? `Compte : ${mail}` : 'Session de récupération verrouillée';
   }
 
-  // Si déjà affichée à l'écran, ne pas effacer la saisie en cours
   if (modalEl && !modalEl.classList.contains('hidden')) {
     return;
   }
@@ -645,6 +658,7 @@ async function handleSessionChange(event, session) {
       adherentSelectionEnabled = false;
       window.setAdherentDeclarationMode(false);
     }
+    if (typeof collapseAllCollapsibleMenus === 'function') collapseAllCollapsibleMenus();
     setCadastreLayerActive(false);
 
     await loadProjectsCatalogAndSynthesis();
@@ -668,6 +682,7 @@ async function handleSessionChange(event, session) {
 
   if (prevUserId !== nextUserId) {
     adminAllParcelsLoaded = false;
+    if (typeof collapseAllCollapsibleMenus === 'function') collapseAllCollapsibleMenus();
   }
 
   await loadOrCreateMyProfil();
@@ -748,7 +763,6 @@ async function bootCasdarSessionAndRouting() {
 
   initialSessionBootstrapped = true;
 
-  // Si un lien de réinitialisation expiré ou ouvert dans un autre navigateur a renvoyé une erreur URL
   try {
     const authUrlErr = sessionStorage.getItem('casdar_auth_url_error');
     if (authUrlErr) {
@@ -791,6 +805,7 @@ async function bootCasdarSessionAndRouting() {
   welcomePortalOpenOnBoot = true;
   const defaultPreview = getVisibleProjectsForCurrentUser()[0] || projectsCatalog[0] || DEFAULT_PROJECTS_FALLBACK[0];
   activeProject = defaultPreview;
+  if (typeof collapseAllCollapsibleMenus === 'function') collapseAllCollapsibleMenus();
   applyThemeAndProjectChrome(defaultPreview);
   applyRoleUI();
   renderWelcomePortal();
@@ -801,15 +816,12 @@ async function bootCasdarSessionAndRouting() {
 // =========================================================================
 // 4. APPLICATION VISUELLE DES RÔLES & DROITS SUR L'INTERFACE (applyRoleUI)
 // =========================================================================
-function setAdminToolsCollapsed(collapsed, persist = true) {
+function setAdminToolsCollapsed(collapsed) {
   const body = document.getElementById('admin-toolbar-body');
   const icon = document.getElementById('icon-toggle-admin-tools');
   if (!body) return;
   body.classList.toggle('hidden', Boolean(collapsed));
   if (icon) icon.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
-  if (persist && typeof saveCurrentProfilePreferences === 'function') {
-    saveCurrentProfilePreferences();
-  }
 }
 
 function applyRoleUI() {
@@ -909,7 +921,7 @@ function applyRoleUI() {
   if (bAdmEmail && currentUser) bAdmEmail.textContent = currentUser.email || 'admin';
   if (bAdmDesc) {
     bAdmDesc.textContent = isNationalMasterView
-      ? `Vue nationale active : points colorés par statut (bascule polygones au zoom ≥ ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}). Ouvrez un projet pour éditer ou importer.`
+      ? `Vue nationale active : points colorés hiérarchisés (bascule polygones au zoom ≥ ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}). Ouvrez un projet pour éditer ou importer.`
       : 'Secteur complet chargé : prospection, imports par commune, édition du périmètre, découpe d’îlots et synthèse.';
   }
 
@@ -917,7 +929,6 @@ function applyRoleUI() {
   document.getElementById('admin-toolbar')?.classList.toggle('hidden', !(projectAdmin && !isNationalMasterView));
   document.getElementById('admin-fire-assistant-row')?.classList.toggle('hidden', !(foret && projectAdmin && !isNationalMasterView));
   document.getElementById('btn-tool-notam-gps')?.classList.toggle('hidden', !showDroneAdmin);
-  document.getElementById('red-zones-quick-box')?.classList.toggle('hidden', !showDroneAdmin);
   document.getElementById('admin-notam-searches-box')?.classList.toggle('hidden', !showDroneAdmin);
 
   if (!projectAdmin && currentTool !== null && currentTool !== 'edit_geom' && currentTool !== 'cutout_split') {
@@ -973,12 +984,23 @@ function applyRoleUI() {
 }
 
 // =========================================================================
-// 5. MODALE AUTHENTIFICATION & CLOUDFLARE TURNSTILE (A4, A5, A9)
+// 5. MODALE AUTHENTIFICATION & CLOUDFLARE TURNSTILE (SANS BOUCLE EN FOND)
 // =========================================================================
+function destroyTurnstileWidget() {
+  currentTurnstileToken = '';
+  if (turnstileWidgetId !== null && window.turnstile && typeof window.turnstile.remove === 'function') {
+    try { window.turnstile.remove(turnstileWidgetId); } catch (_) { /* ignore */ }
+  }
+  turnstileWidgetId = null;
+  const container = document.getElementById('turnstile-container');
+  if (container) container.innerHTML = '';
+}
+
 function renderTurnstileWidget(retryCount = 0) {
+  const modalEl = document.getElementById('modal-auth');
   const container = document.getElementById('turnstile-container');
   const msgEl = document.getElementById('turnstile-status-msg');
-  if (!container) return;
+  if (!container || !modalEl || modalEl.classList.contains('hidden')) return;
 
   currentTurnstileToken = '';
   const siteKey = getEffectiveTurnstileSiteKey();
@@ -1001,22 +1023,20 @@ function renderTurnstileWidget(retryCount = 0) {
   }
 
   try {
-    if (turnstileWidgetId !== null) {
-      try { window.turnstile.remove(turnstileWidgetId); } catch (_) { /* ignore */ }
-      turnstileWidgetId = null;
-    }
-    container.innerHTML = '';
+    destroyTurnstileWidget();
 
     turnstileWidgetId = window.turnstile.render(container, {
       sitekey: siteKey,
       theme: 'light',
+      'refresh-expired': 'manual',
+      'refresh-timeout': 'manual',
       callback: (token) => {
         currentTurnstileToken = token || '';
         if (msgEl) msgEl.textContent = 'Vérification anti-robot validée.';
       },
       'expired-callback': () => {
         currentTurnstileToken = '';
-        if (msgEl) msgEl.textContent = 'Jeton expiré, veuillez valider à nouveau Turnstile.';
+        if (msgEl) msgEl.textContent = 'Jeton expiré : cliquez sur le cadre ci-dessus pour revalider.';
       },
       'error-callback': () => {
         currentTurnstileToken = '';
@@ -1031,6 +1051,11 @@ function renderTurnstileWidget(retryCount = 0) {
 }
 
 function resetTurnstileWidget() {
+  const modalEl = document.getElementById('modal-auth');
+  if (!modalEl || modalEl.classList.contains('hidden')) {
+    destroyTurnstileWidget();
+    return;
+  }
   currentTurnstileToken = '';
   const siteKey = getEffectiveTurnstileSiteKey();
   if (!siteKey || !window.turnstile) return;
@@ -1152,7 +1177,6 @@ function switchAuthTab(tabName) {
   if (passwordInput) {
     passwordInput.required = authModalTab !== 'reset';
     passwordInput.autocomplete = isSignup ? 'new-password' : 'current-password';
-    // 8 caractères min à la création (A9), sans bloquer d'éventuels anciens mots de passe à la connexion
     if (isSignup) {
       passwordInput.minLength = 8;
       passwordInput.placeholder = '8 caractères minimum';
@@ -1205,7 +1229,6 @@ async function handleAuthSubmit(e) {
   setAuthFeedback('');
 
   try {
-    // Correctif A5 : URL de redirection publique constante
     const redirectUrl = getAuthRedirectUrl();
 
     if (authModalTab === 'login') {
@@ -1214,12 +1237,11 @@ async function handleAuthSubmit(e) {
         password,
         options: captchaToken ? { captchaToken } : undefined
       });
-      resetTurnstileWidget();
       if (error) throw error;
 
       currentUser = data.user;
       await loadOrCreateMyProfil();
-      closeModal('modal-auth');
+      closeModal('modal-auth'); // Détruit immédiatement le widget Turnstile sans émettre de défi supplémentaire
 
       if (authModalContext === 'equipe' && !isAnyAdmin()) {
         showToast("Ce compte n'a pas de droits Admin/Master (connecté en espace Adhérent).", 'warning', 5500);
@@ -1288,13 +1310,12 @@ async function handleAuthSubmit(e) {
           ...(captchaToken ? { captchaToken } : {})
         }
       });
-      resetTurnstileWidget();
 
-      // Correctif A9 : message neutre pour éviter l'énumération des comptes existants
       const neutralSignupMsg =
         "Si cette adresse n'est pas déjà enregistrée, un e-mail de confirmation vient d'être envoyé (pensez à vérifier vos spams). Si vous possédez déjà un compte, utilisez « Connexion » ou « Mot de passe oublié ».";
 
       if (error) {
+        resetTurnstileWidget();
         const errStr = `${error.code || ''} ${error.message || ''}`;
         if (/already registered|already exists|user_already_exists|duplicate|existe déjà/i.test(errStr)) {
           setAuthFeedback(neutralSignupMsg, 'info');
@@ -1304,6 +1325,7 @@ async function handleAuthSubmit(e) {
       }
 
       if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        resetTurnstileWidget();
         setAuthFeedback(neutralSignupMsg, 'info');
         return;
       }
@@ -1314,6 +1336,7 @@ async function handleAuthSubmit(e) {
         closeModal('modal-auth');
         showToast('Compte créé et connecté avec succès !', 'success');
       } else {
+        resetTurnstileWidget();
         setAuthFeedback(neutralSignupMsg, 'success');
       }
     } else if (authModalTab === 'reset') {
@@ -1322,8 +1345,8 @@ async function handleAuthSubmit(e) {
         redirectTo: recoveryRedirectUrl,
         ...(captchaToken ? { captchaToken } : {})
       });
-      resetTurnstileWidget();
       if (error) throw error;
+      resetTurnstileWidget();
       setAuthFeedback(
         'Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé (ouvrez-le dans ce même navigateur).',
         'success'
@@ -2856,19 +2879,27 @@ async function handleSaveProjectEditor(ev) {
   }
 }
 
-// --- Onglet 2 Master : Attribution des Rôles & Projets Autorisés ---
+// --- Onglet 2 Master : Attribution des Rôles, Projets Autorisés & Dernière Connexion ---
 async function refreshMasterRolesDirectory() {
   if (!isMaster() || !supabaseClient) return;
   const listEl = document.getElementById('roles-mgr-list');
   if (listEl) listEl.innerHTML = '<p class="text-center text-slate-400 py-6">Chargement des comptes inscrits…</p>';
 
   try {
-    const { data, error } = await supabaseClient
-      .from('profils')
-      .select(PROFILS_SAFE_COLUMNS)
-      .order('created_at', { ascending: true });
-    if (error) throw error;
-    allProfilesDirectoryCache = Array.isArray(data) ? data : [];
+    let rows = null;
+    const rpcRes = await supabaseClient.rpc('get_master_profiles_directory');
+    if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+      rows = rpcRes.data;
+    } else {
+      const { data, error } = await supabaseClient
+        .from('profils')
+        .select(PROFILS_SAFE_COLUMNS)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      rows = Array.isArray(data) ? data : [];
+    }
+
+    allProfilesDirectoryCache = rows;
     adminMembersList = allProfilesDirectoryCache.filter((r) => r && r.user_id);
 
     const missingCpCodes = Array.from(new Set(
@@ -2918,11 +2949,13 @@ function renderMasterRolesList() {
     const testBadge = isTestEmail(u.email)
       ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold uppercase" title="Exclu du rapport quotidien de 08h00">Test</span>'
       : '';
+    const hasLoggedIn = Boolean(u.last_sign_in_at);
+    const lastLoginLabel = formatLastSignInFr(u.last_sign_in_at);
 
     return `
       <div data-role-card="${escapeHtml(uid)}" class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="min-w-0">
+          <div class="min-w-0 space-y-0.5">
             <p class="font-extrabold text-slate-900 truncate">
               ${escapeHtml(fullName)}
               ${isSelf ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px]">Vous</span>' : ''}
@@ -2932,6 +2965,10 @@ function renderMasterRolesList() {
               ${escapeHtml(u.email || '—')}
               ${u.telephone ? ` · ${escapeHtml(u.telephone)}` : ''}
               ${comDisp ? ` · ${escapeHtml(comDisp)}` : ''}
+            </p>
+            <p class="text-[10px] ${hasLoggedIn ? 'text-emerald-700' : 'text-slate-400'} flex items-center gap-1">
+              <i class="fa-regular fa-clock text-[9.5px]"></i>
+              <span>Dernière connexion : <strong class="${hasLoggedIn ? 'font-bold text-slate-800' : 'font-medium italic'}">${escapeHtml(lastLoginLabel)}</strong></span>
             </p>
           </div>
 
@@ -2967,7 +3004,6 @@ function renderMasterRolesList() {
 
   listEl.querySelectorAll('[data-role-select]').forEach((sel) => {
     sel.addEventListener('change', () => {
-      const uid = sel.getAttribute('data-role-select');
       const card = sel.closest('[data-role-card]');
       const wrap = card?.querySelector('[data-role-projects-wrap]');
       wrap?.classList.toggle('hidden', sel.value !== 'admin');
@@ -3093,7 +3129,7 @@ function initModule03AuthAndRoles() {
   document.getElementById('admin-toolbar-header')?.addEventListener('click', (ev) => {
     if (ev.target.closest('button') && ev.target.closest('button').id !== 'btn-toggle-admin-tools') return;
     const body = document.getElementById('admin-toolbar-body');
-    if (body) setAdminToolsCollapsed(!body.classList.contains('hidden'), true);
+    if (body) setAdminToolsCollapsed(!body.classList.contains('hidden'));
   });
 
   // Formulaire Modale Auth
