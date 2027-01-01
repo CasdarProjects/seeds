@@ -1,6 +1,7 @@
 // =========================================================================
-// CASDAR PROJECT — MODULE 06 : RECHERCHE NOTAM PERSISTANTE (CYAN #06b6d4),
-// LECTURE INTÉGRALE PDF SOFIA (PDF.JS V4 SÉCURISÉ A2/A11), TRI DES CERCLES
+// CASDAR PROJECT — MODULE 06 : RECHERCHE NOTAM PERSISTANTE (ROSE MAGENTA
+// #db2777), RÉSULTATS NOTAM (VIOLET DANGERS / ORANGE DRONES WU), LECTURE
+// INTÉGRALE PDF SOFIA (PDF.JS V4 SÉCURISÉ A2/A11), TRI DES CERCLES
 // SUPERPOSÉS, APERÇU DES ÉCARTÉS & ZONES ROUGES AUTO-EXPIRANTES (SANS ONCLICK)
 // =========================================================================
 
@@ -46,7 +47,7 @@ let notamModalState = {
   activeSearchPointId: null,
   sourceParcelId: null,
   searchRadiusKm: 10,
-  maxLowerFl: 5,           // FL005 ≈ 150 m
+  maxLowerFl: 5,            // FL005 ≈ 150 m
   filterMode: 'all_safety', // 'strict_drone' | 'all_safety'
   rawItems: [],
   sourceKind: 'none',
@@ -56,8 +57,6 @@ let notamModalState = {
 // =========================================================================
 // 1. FORMATAGE FRANÇAIS (ALTITUDES MÈTRES, HORAIRES SR-SS & EXPIRATION UTC)
 // =========================================================================
-
-// Nettoyage local d'un champ individuel (ne tronque jamais le reste d'un bulletin multi-pages)
 function cleanSingleNotamFieldNoise(rawStr) {
   return String(rawStr || '')
     .replace(/\r\n/g, '\n')
@@ -444,7 +443,6 @@ function extractBodyGeoPoint(bodyText) {
     else if (unit === 'M') explicitRadiusKm = Math.max(0.15, val / 1000);
   }
 
-  // Si polygone multi-sommets (>= 3 points distincts sans rayon explicite), calculer son cercle englobant
   const uniquePts = [];
   points.forEach((pt) => {
     if (!uniquePts.some((u) => Math.abs(u.lat - pt.lat) < 0.0001 && Math.abs(u.lng - pt.lng) < 0.0001)) {
@@ -486,7 +484,6 @@ function parseAltitudeFloorToFl(textFloor) {
   return 0;
 }
 
-// Pré-traitement non destructif : nettoie uniquement les lignes parasites sans jamais couper la suite du PDF
 function preprocessRawSofiaText(rawText) {
   return String(rawText || '')
     .replace(/\u00a0/g, ' ')
@@ -496,13 +493,11 @@ function preprocessRawSofiaText(rawText) {
     .replace(/^\s*Obstacles\s*:?\s*NIL\s*$/gim, '')
     .replace(/^\s*Autres\s+informations\s*:?\s*NIL\s*$/gim, '')
     .replace(/^\s*(?:FIN\s+DU\s+BULLETIN|END\s+OF\s+PIB)\s*$/gim, '')
-    // Désengluer les balises collées par le tableau HTML ou PDF SOFIA (ex : "LFBBQ) LFBB..." ou "AGLF) SFC")
     .replace(/([A-Z0-9.])(Q\)\s*[A-Z]{4}\s*\/)/g, '$1\n$2')
     .replace(/([A-Z0-9.])([ABCDEFG]\)\s)/g, '$1\n$2')
     .trim();
 }
 
-// Découpe déterministe de tous les NOTAM d'un bulletin SOFIA multi-pages (insensible aux NOTAMR et sauts de page)
 function splitSofiaBulletinIntoBlocks(cleanedText) {
   const qLineGlobalRx = /Q\)\s*[A-Z]{4}\s*\/\s*Q[A-Z]{4}\s*\//g;
   const qPositions = [];
@@ -511,14 +506,12 @@ function splitSofiaBulletinIntoBlocks(cleanedText) {
     qPositions.push(qm.index);
   }
 
-  // Cas principal (100 % des PIB SOFIA PDF & Web) : ancrage sur chaque ligne Q) en remontant à son identifiant LFFA-xxxx/xx
   if (qPositions.length > 0) {
     const startIndices = qPositions.map((qIdx, i) => {
       const prevEnd = i === 0 ? 0 : qPositions[i - 1] + 20;
       const lookbackStart = Math.max(prevEnd, qIdx - 360);
       const windowText = cleanedText.slice(lookbackStart, qIdx);
 
-      // Chercher le dernier vrai en-tête d'identifiant NOTAM (hors référence "NOTAMR X1234/26") juste avant ce Q)
       const idRx = /(?:LFFA\s*-\s*)?\b[A-Z]\d{4}\/\d{2}\b/g;
       let idMatch;
       let bestRelOffset = null;
@@ -530,7 +523,6 @@ function splitSofiaBulletinIntoBlocks(cleanedText) {
       }
 
       if (bestRelOffset !== null) {
-        // Inclure un éventuel "DU: ..." placé juste sur la ligne précédant l'identifiant
         const preId = windowText.slice(Math.max(0, bestRelOffset - 70), bestRelOffset);
         const duPre = preId.match(/\b(?:DU|DEPUIS|FROM)\s*:[^\n]*$/i);
         if (duPre) {
@@ -551,7 +543,6 @@ function splitSofiaBulletinIntoBlocks(cleanedText) {
     return blocks;
   }
 
-  // Repli pour extraits OACI sans ligne Q)
   return cleanedText
     .split(/(?=(?:LFFA\s*-\s*[A-Z]\d{4}\/\d{2}|\b[A-Z]\d{4}\/\d{2}\b\s*(?:NOTAM[NRC]|\s+DU\s*:|\s+A\))))/g)
     .map((s) => s.trim())
@@ -649,7 +640,7 @@ function parsePastedSofiaBulletin(rawPasteText) {
 }
 
 // =========================================================================
-// 4. ANALYSE, CLASSEMENT & REGISTRE COMPLET (RETENUS + ÉCARTÉS LOCALISABLES)
+// 4. ANALYSE, CLASSEMENT & INVERSION VIOLET / ORANGE (DRONES WU vs DANGERS)
 // =========================================================================
 function analyzeNotamItemsWithReport(items) {
   const { lat, lng, searchRadiusKm, maxLowerFl, filterMode } = notamModalState;
@@ -706,16 +697,20 @@ function analyzeNotamItemsWithReport(items) {
       isUpcoming = new Date(n.validFrom).getTime() > nowMs;
     }
 
-    let severityColor = '#f59e0b';
+    // Inversion Violet / Orange :
+    // - Violet (#7c3aed) pour les autres dangers 0–150 m et obstacles (aligné sur la barre NOTAM)
+    // - Orange (#f59e0b) pour les activités Drone (WU) / Aéromodélisme
+    // - Rouge (#dc2626) pour les ZRT / zones interdites
+    let severityColor = '#7c3aed';
     let categoryBadge = 'Danger basse hauteur';
     if (isRestrictedZone) {
       severityColor = '#dc2626';
       categoryBadge = isExplicitDrone ? 'ZRT / Restriction Drone' : 'ZRT / Zone réglementée';
     } else if (isExplicitDrone) {
-      severityColor = '#7c3aed';
+      severityColor = '#f59e0b';
       categoryBadge = /AEROMODEL/i.test(bodyStr) ? 'Site Aéromodélisme / UAS' : 'Activité Drone (UAS)';
     } else if (['OB', 'OL'].includes(subject2)) {
-      severityColor = '#ea580c';
+      severityColor = '#7c3aed';
       categoryBadge = 'Obstacle vertical';
     }
 
@@ -817,7 +812,7 @@ function analyzeNotamItemsWithReport(items) {
 }
 
 // =========================================================================
-// 5. POINTS GPS PERSISTANTS « RECHERCHE NOTAM » (CYAN #06b6d4 + ALERTE 7J)
+// 5. POINTS GPS PERSISTANTS « RECHERCHE NOTAM » (ROSE MAGENTA #db2777 + 7J)
 // =========================================================================
 function isValidSearchUuid(val) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(val || '').trim());
@@ -882,16 +877,16 @@ function renderNotamSearchesMapAndSidebar() {
     const line2Text = age.isStale ? `${age.dateStr} · +${age.ageDays}j` : age.dateStr;
 
     if (notamSearchLayerGroup) {
-      // Grand cercle de recherche Cyan (#06b6d4) en pointillés fins sur la couche « Recherche NOTAM »
+      // Grand cercle de recherche Rose Magenta (#db2777) en pointillés fins sur la couche « Recherche NOTAM »
       L.circle([lat, lng], {
         pane: 'notamSearchPane',
         interactive: false,
         radius: radiusKm * 1000,
-        color: '#06b6d4',
+        color: '#db2777',
         weight: 2,
         dashArray: '6, 5',
         opacity: 0.92,
-        fillColor: '#06b6d4',
+        fillColor: '#db2777',
         fillOpacity: 0.06
       }).addTo(notamSearchLayerGroup);
 
@@ -928,14 +923,14 @@ function renderNotamSearchesMapAndSidebar() {
                 <i class="fa-solid fa-location-crosshairs text-sky-600 text-[10px]"></i><span>Maps</span>
               </a>
             </div>
-            <div class="rounded-lg bg-cyan-50/70 border border-cyan-200 p-2 space-y-0.5 text-[11px]">
+            <div class="rounded-lg bg-pink-50/70 border border-pink-200 p-2 space-y-0.5 text-[11px]">
               <p><strong>Cercle :</strong> ${radiusKm} km · <strong>Option :</strong> ${escapeHtml(modeShort)}</p>
               <p><strong>Contrôlé le :</strong> <span class="font-mono font-bold">${escapeHtml(age.dateStr)}</span>${sp.author_name ? ` par ${escapeHtml(sp.author_name)}` : ''}</p>
               <p class="font-mono text-[10px] text-slate-500">GPS : ${lat.toFixed(5)}, ${lng.toFixed(5)}</p>
             </div>
             <div class="grid grid-cols-2 gap-1.5 pt-1">
               <button type="button" data-notam-search-action="open-check" data-search-id="${safeId}"
-                class="col-span-2 py-1.5 px-2.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
+                class="col-span-2 py-1.5 px-2.5 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
                 <i class="fa-solid fa-tower-broadcast"></i>
                 <span>Interroger / Contrôler les NOTAM</span>
               </button>
@@ -969,7 +964,7 @@ function renderNotamSearchesMapAndSidebar() {
 
   if (items.length === 0) {
     listEl.innerHTML = `
-      <p class="rounded-lg border border-dashed border-cyan-200 bg-white p-2.5 text-center text-[10px] text-slate-500 leading-snug">
+      <p class="rounded-lg border border-dashed border-pink-200 bg-white p-2.5 text-center text-[10px] text-slate-500 leading-snug">
         Aucun point GPS enregistré sur ce projet. Cliquez sur <strong>+ Nouveau point</strong> puis sur la carte.
       </p>
     `;
@@ -989,7 +984,7 @@ function renderNotamSearchesMapAndSidebar() {
           class="min-w-0 flex-1 text-left group">
           <div class="flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full shrink-0 ${age.isStale ? 'bg-red-500' : 'bg-emerald-500'}"></span>
-            <span class="font-bold text-[11px] text-slate-900 group-hover:text-cyan-700 truncate">${escapeHtml(displayName)}</span>
+            <span class="font-bold text-[11px] text-slate-900 group-hover:text-pink-700 truncate">${escapeHtml(displayName)}</span>
           </div>
           <p class="text-[10px] text-slate-500 truncate pl-3.5">
             <span class="font-mono ${age.isStale ? 'text-red-700 font-bold' : 'text-slate-600'}">${escapeHtml(age.dateStr)}</span>
@@ -1000,7 +995,7 @@ function renderNotamSearchesMapAndSidebar() {
         <div class="flex items-center gap-1 shrink-0">
           <button type="button" data-notam-search-action="open-check" data-search-id="${safeId}"
             title="Interroger les NOTAM sur ce point"
-            class="w-6 h-6 rounded-md bg-cyan-50 hover:bg-cyan-600 text-cyan-800 hover:text-white border border-cyan-200 flex items-center justify-center transition">
+            class="w-6 h-6 rounded-md bg-pink-50 hover:bg-pink-600 text-pink-800 hover:text-white border border-pink-200 flex items-center justify-center transition">
             <i class="fa-solid fa-tower-broadcast text-[10px]"></i>
           </button>
           <button type="button" data-notam-search-action="delete" data-search-id="${safeId}"
@@ -1083,7 +1078,6 @@ async function createPersistentNotamSearchPoint({ lat, lng, label = '', commune 
 
     if (error) throw error;
 
-    // S'assurer que la couche « Recherche NOTAM » est cochée et visible
     const toggleSearch = document.getElementById('layer-toggle-notam-search');
     if (toggleSearch && !toggleSearch.checked) {
       toggleSearch.checked = true;
@@ -1134,7 +1128,7 @@ async function deletePersistentNotamSearchPoint(searchId) {
 
   const ok = await confirmDialog({
     title: `Supprimer « ${title} » ?`,
-    message: 'Ce point GPS et son cercle Cyan « Recherche NOTAM » seront retirés du projet.',
+    message: 'Ce point GPS et son cercle Rose Magenta « Recherche NOTAM » seront retirés du projet.',
     confirmText: 'Supprimer le point',
     danger: true
   });
@@ -1242,7 +1236,7 @@ function buildNotamCirclePopupHtml(n, options = {}) {
     : '';
 
   return buildDraggablePopupHtml(
-    `<i class="fa-solid fa-tower-broadcast text-amber-400"></i><span>NOTAM ${escapeHtml(n.id)} — ${escapeHtml(n.categoryBadge)}</span>`,
+    `<i class="fa-solid fa-tower-broadcast text-purple-300"></i><span>NOTAM ${escapeHtml(n.id)} — ${escapeHtml(n.categoryBadge)}</span>`,
     `
       <div class="p-3 space-y-2 text-xs text-slate-700">
         ${discardedBanner}
@@ -1271,7 +1265,7 @@ function buildNotamCirclePopupHtml(n, options = {}) {
 }
 
 // Trace les cercles sur la couche « NOTAM » du plus GRAND au plus PETIT rayon
-// afin que le plus petit cercle soit toujours au-dessus et cliquable en premier
+// afin que le plus petit cercle soit placé au-dessus et cliquable en premier
 function renderFilteredNotamsOnMap(filteredList, fitOnMap = false) {
   ensureNotamMapPaneAndLayer();
   if (!notamLayerGroup || !map) return 0;
@@ -1281,7 +1275,6 @@ function renderFilteredNotamsOnMap(filteredList, fitOnMap = false) {
   if (toggleEl) toggleEl.checked = true;
   if (!map.hasLayer(notamLayerGroup)) map.addLayer(notamLayerGroup);
 
-  // Si ce contrôle n'est pas déjà matérialisé par un point Recherche NOTAM, afficher un repère discret
   if (!notamModalState.activeSearchPointId) {
     const targetMarker = L.circleMarker([notamModalState.lat, notamModalState.lng], {
       pane: 'notamPane',
@@ -1300,7 +1293,6 @@ function renderFilteredNotamsOnMap(filteredList, fitOnMap = false) {
       item: n,
       plotKm: Math.max(0.15, Number(n.geo.plotRadiusKm ?? n.geo.radiusKm) || 0.6)
     }))
-    // Ordre décroissant : grand cercle dessiné dessous, petit cercle dessiné en dernier au-dessus
     .sort((a, b) => b.plotKm - a.plotKm);
 
   const createdCircles = [];
@@ -1323,7 +1315,6 @@ function renderFilteredNotamsOnMap(filteredList, fitOnMap = false) {
     createdCircles.push(circle);
   });
 
-  // Garantit l'empilement SVG final : le plus petit rayon tout en haut
   createdCircles.forEach((c) => {
     try { c.bringToFront(); } catch (_) { /* ignore */ }
   });
@@ -1337,7 +1328,6 @@ function renderFilteredNotamsOnMap(filteredList, fitOnMap = false) {
   return plottable.length;
 }
 
-// Localiser / Prévisualiser sur la carte n'importe quel NOTAM (retenu OU écarté) avant validation en zone rouge
 function previewSingleNotamOnMap(uid) {
   const n = analyzedNotamsByUid.get(uid);
   if (!n || !n.geo || n.isFirWide || !map) {
@@ -1350,7 +1340,6 @@ function previewSingleNotamOnMap(uid) {
   if (toggleEl) toggleEl.checked = true;
   if (!map.hasLayer(notamLayerGroup)) map.addLayer(notamLayerGroup);
 
-  // Conserver les cercles retenus en arrière-plan et superposer l'aperçu au premier plan
   const report = analyzeNotamItemsWithReport(notamModalState.rawItems);
   renderFilteredNotamsOnMap(report.kept, false);
 
@@ -1426,7 +1415,6 @@ async function createRedDroneZoneFromNotamUid(uid) {
   closeModal('modal-notam-drone');
   map?.closePopup();
 
-  // Cadrer la carte derrière la Fiche Îlot pour offrir le repère visuel
   if (map) {
     const b = L.geoJSON(turf.feature(simp)).getBounds();
     if (b.isValid()) map.fitBounds(b.pad(0.25), { maxZoom: 15, animate: true });
@@ -1458,7 +1446,7 @@ async function createRedDroneZoneFromNotamUid(uid) {
 }
 
 // =========================================================================
-// 7. MODALE CONTRÔLE NOTAM DRONE (AUTOROUTER + SOFIA SANS ÉTAPE A)
+// 7. MODALE CONTRÔLE NOTAM DRONE (AUTOROUTER + SOFIA FERMÉ PAR DÉFAUT)
 // =========================================================================
 function scheduleActiveSearchPointSync(extraPatch = {}) {
   const spId = notamModalState.activeSearchPointId;
@@ -1534,12 +1522,10 @@ async function fetchNotamsFromEdgeFunction(forceRefresh = false) {
       if (statusBox) {
         statusBox.className = 'rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] text-amber-950 space-y-0.5';
         statusBox.innerHTML = `
-          <p class="font-extrabold"><i class="fa-solid fa-compass text-amber-600 mr-1"></i>Mode SOFIA-Briefing actif (${escapeHtml(data?.message || 'clés Autorouter en attente')})</p>
-          <p>Ouvrez SOFIA-Briefing ci-dessous, lancez une recherche <strong>Cylindre</strong> avec vos paramètres copiables en 1 clic, puis importez le PDF généré.</p>
+          <p class="font-extrabold"><i class="fa-solid fa-compass text-amber-600 mr-1"></i>Mode SOFIA-Briefing disponible (${escapeHtml(data?.message || 'clés Autorouter en attente')})</p>
+          <p>Dépliez l'encart <strong>Assistant officiel SOFIA-Briefing (DGAC)</strong> ci-dessous pour copier vos paramètres Cylindre et importer le PDF généré.</p>
         `;
       }
-      const sofiaDet = document.getElementById('notam-sofia-details');
-      if (sofiaDet) sofiaDet.open = true;
       return;
     }
 
@@ -1569,10 +1555,8 @@ async function fetchNotamsFromEdgeFunction(forceRefresh = false) {
   } catch (err) {
     if (statusBox) {
       statusBox.className = 'rounded-xl bg-amber-50 border border-amber-300 p-2.5 text-[11px] text-amber-950';
-      statusBox.innerHTML = `<i class="fa-solid fa-circle-info text-amber-600 mr-1"></i>Passerelle directe non active (${escapeHtml(err.message || 'utilisez l’assistant SOFIA-Briefing ci-dessous')}).`;
+      statusBox.innerHTML = `<i class="fa-solid fa-circle-info text-amber-600 mr-1"></i>Passerelle directe non active (${escapeHtml(err.message || 'dépliez l’assistant SOFIA-Briefing ci-dessous')}).`;
     }
-    const sofiaDet = document.getElementById('notam-sofia-details');
-    if (sofiaDet) sofiaDet.open = true;
   } finally {
     if (btnFetch) btnFetch.disabled = false;
   }
@@ -1589,7 +1573,6 @@ function renderNotamModalResults(autoPlotOnMap = false) {
 
   syncModalSearchPointBannerUI();
 
-  // Assistant SOFIA simplifié SANS étape A (évite l'erreur JSF de rafraîchissement de formulaire Cylindre)
   const sofia = formatGpsForSofiaBriefing(notamModalState.lat, notamModalState.lng, notamModalState.searchRadiusKm);
   if (sofiaBox) {
     sofiaBox.innerHTML = `
@@ -1647,24 +1630,25 @@ function renderNotamModalResults(autoPlotOnMap = false) {
     });
   }
 
+  // Boutons de filtrage harmonisés avec l'inversion Orange (Drones WU) / Violet (Tous dangers)
   const isStrict = notamModalState.filterMode === 'strict_drone';
   const btnStrict = document.getElementById('btn-notam-mode-strict');
   const btnSafety = document.getElementById('btn-notam-mode-safety');
   if (btnStrict) {
     btnStrict.className = isStrict
-      ? 'py-2 px-3 rounded-lg bg-purple-600 text-white font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition'
+      ? 'py-2 px-3 rounded-lg bg-amber-500 text-slate-950 font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition'
       : 'py-2 px-3 rounded-lg text-slate-600 hover:bg-slate-100 font-bold flex items-center justify-center gap-1.5 transition';
   }
   if (btnSafety) {
     btnSafety.className = !isStrict
-      ? 'py-2 px-3 rounded-lg bg-amber-500 text-slate-950 font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition'
+      ? 'py-2 px-3 rounded-lg bg-purple-600 text-white font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition'
       : 'py-2 px-3 rounded-lg text-slate-600 hover:bg-slate-100 font-bold flex items-center justify-center gap-1.5 transition';
   }
 
   if (notamModalState.sourceKind === 'none') {
     if (countBadge) countBadge.textContent = 'Aucun bulletin chargé';
     discardedWrap?.classList.add('hidden');
-    listEl.innerHTML = '<p class="text-center text-slate-400 italic py-5">Importez votre PDF SOFIA-Briefing (toutes les pages sont lues automatiquement), collez le texte des résultats ou cliquez sur « Charger en direct ».</p>';
+    listEl.innerHTML = '<p class="text-center text-slate-400 italic py-5">Cliquez sur « Charger en direct » ou dépliez l’assistant SOFIA-Briefing ci-dessus pour importer un PDF complet ou coller le texte des résultats.</p>';
     return;
   }
 
@@ -1679,7 +1663,6 @@ function renderNotamModalResults(autoPlotOnMap = false) {
     renderFilteredNotamsOnMap(filtered, false);
   }
 
-  // Liste des NOTAM écartés avec options « Localiser (aperçu carte) » et « Zone rouge »
   if (discardedWrap && discardedSummary && discardedList) {
     if (report.discarded.length > 0) {
       discardedWrap.classList.remove('hidden');
@@ -1804,7 +1787,7 @@ function ensureNotamModalInjected() {
     <div class="w-full max-w-3xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-cyan-600 flex items-center justify-center shrink-0">
+          <span class="w-8 h-8 rounded-xl bg-pink-600 flex items-center justify-center shrink-0">
             <i class="fa-solid fa-tower-broadcast text-white text-sm"></i>
           </span>
           <div class="truncate">
@@ -1821,12 +1804,12 @@ function ensureNotamModalInjected() {
       </div>
 
       <div class="p-5 overflow-y-auto space-y-3.5 text-xs flex-1">
-        <!-- Bandeau Point GPS persistant « Recherche NOTAM » (cercle Cyan #06b6d4) -->
-        <div id="notam-saved-point-bar" class="hidden rounded-xl bg-cyan-50/90 border border-cyan-300 p-2.5 flex flex-wrap items-center justify-between gap-2">
+        <!-- Bandeau Point GPS persistant « Recherche NOTAM » (cercle Rose Magenta #db2777) -->
+        <div id="notam-saved-point-bar" class="hidden rounded-xl bg-pink-50/90 border border-pink-300 p-2.5 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 flex-1 min-w-[200px]">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 shrink-0"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-pink-600 shrink-0"></span>
             <input id="notam-point-label-input" type="text" maxlength="80" placeholder="Nom du point Recherche NOTAM…"
-              class="flex-1 px-2.5 py-1 rounded-lg border border-cyan-300 bg-white font-bold text-slate-900 text-xs outline-none focus:border-cyan-600" />
+              class="flex-1 px-2.5 py-1 rounded-lg border border-pink-300 bg-white font-bold text-slate-900 text-xs outline-none focus:border-pink-600" />
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <span id="notam-point-date-badge" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">À jour</span>
@@ -1843,11 +1826,11 @@ function ensureNotamModalInjected() {
 
         <div id="notam-unsaved-point-bar" class="hidden rounded-xl bg-slate-100 border border-slate-200 p-2.5 flex flex-wrap items-center justify-between gap-2">
           <span class="text-[11px] text-slate-700 font-medium">
-            <i class="fa-solid fa-circle-dot text-cyan-600 mr-1"></i>Ce point d'îlot n'est pas encore enregistré dans la couche <strong>Recherche NOTAM</strong>.
+            <i class="fa-solid fa-circle-dot text-pink-600 mr-1"></i>Ce point d'îlot n'est pas encore enregistré dans la couche <strong>Recherche NOTAM</strong>.
           </span>
           <button type="button" id="btn-notam-save-as-point"
-            class="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-extrabold transition">
-            + Enregistrer ce point GPS (Cyan)
+            class="px-2.5 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-extrabold transition">
+            + Enregistrer ce point GPS (Rose Magenta)
           </button>
         </div>
 
@@ -1883,7 +1866,7 @@ function ensureNotamModalInjected() {
             <span>Option Drone &amp; Aéromodèles seuls</span>
           </button>
           <button type="button" id="btn-notam-mode-safety"
-            class="py-2 px-3 rounded-lg bg-amber-500 text-slate-950 font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition">
+            class="py-2 px-3 rounded-lg bg-purple-600 text-white font-extrabold shadow-2xs flex items-center justify-center gap-1.5 transition">
             <i class="fa-solid fa-triangle-exclamation"></i>
             <span>Option Tous dangers 0–150 m (ZRT, tirs, grues…)</span>
           </button>
@@ -1891,8 +1874,9 @@ function ensureNotamModalInjected() {
 
         <div id="notam-api-status-bar" class="hidden"></div>
 
-        <details id="notam-sofia-details" open class="rounded-xl border border-sky-200 bg-sky-50/50 overflow-hidden">
-          <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between font-extrabold text-sky-950 hover:bg-sky-100/60">
+        <!-- Accordéon SOFIA-Briefing (FERMÉ PAR DÉFAUT) -->
+        <details id="notam-sofia-details" class="rounded-xl border border-sky-200 bg-sky-50/50 overflow-hidden">
+          <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between font-extrabold text-sky-950 hover:bg-sky-100/60 select-none">
             <span class="flex items-center gap-2">
               <i class="fa-solid fa-compass text-sky-600"></i>
               <span>Assistant officiel SOFIA-Briefing (DGAC) — Paramètres Cylindre &amp; Analyseur PDF multi-pages</span>
@@ -1947,8 +1931,9 @@ function ensureNotamModalInjected() {
 
         <div id="notam-results-list" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
 
+        <!-- Accordéon NOTAM écartés (FERMÉ PAR DÉFAUT) -->
         <details id="notam-discarded-details" class="hidden rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
-          <summary id="notam-discarded-summary" class="px-3 py-2 cursor-pointer font-bold text-[11px] text-slate-600 hover:bg-slate-100">
+          <summary id="notam-discarded-summary" class="px-3 py-2 cursor-pointer font-bold text-[11px] text-slate-600 hover:bg-slate-100 select-none">
             Voir les NOTAM écartés
           </summary>
           <div id="notam-discarded-list" class="p-2.5 border-t border-slate-200 space-y-1.5 max-h-56 overflow-y-auto"></div>
@@ -1970,7 +1955,6 @@ function ensureNotamModalInjected() {
   `;
   root.appendChild(wrap);
 
-  // Édition en direct du point persistant « Recherche NOTAM »
   document.getElementById('notam-point-label-input')?.addEventListener('input', (ev) => {
     notamModalState.label = ev.target.value;
     scheduleActiveSearchPointSync();
@@ -2132,6 +2116,15 @@ window.openNotamDroneModalAtGps = function openNotamDroneModalAtGps(lat, lng, op
   ensureNotamModalInjected();
   ensureNotamMapPaneAndLayer();
 
+  // S'assurer que les accordéons de la modale démarrent fermés par défaut
+  ['notam-sofia-details', 'notam-discarded-details'].forEach((detId) => {
+    const det = document.getElementById(detId);
+    if (det) {
+      det.open = false;
+      det.removeAttribute('open');
+    }
+  });
+
   notamModalState.lat = Math.round(Number(lat) * 100000) / 100000;
   notamModalState.lng = Math.round(Number(lng) * 100000) / 100000;
   notamModalState.label = options.label || '';
@@ -2193,12 +2186,12 @@ function setNotamGpsPickMode(enabled) {
     if (currentTool && typeof setAdminTool === 'function') setAdminTool(null);
     if (measureMode !== null && typeof setMeasureMode === 'function') setMeasureMode(null);
 
-    btnTool?.classList.add('ring-2', 'ring-cyan-600', 'bg-cyan-100');
-    btnSidebarNew?.classList.add('ring-2', 'ring-cyan-900');
+    btnTool?.classList.add('ring-2', 'ring-pink-600', 'bg-pink-100');
+    btnSidebarNew?.classList.add('ring-2', 'ring-pink-900');
 
     if (badge) {
       badge.textContent = 'Point NOTAM';
-      badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-900';
+      badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-100 text-pink-900';
     }
     if (map) {
       map.getContainer().style.cursor = 'crosshair';
@@ -2207,10 +2200,10 @@ function setNotamGpsPickMode(enabled) {
       syncInteractivePanesPointerEvents();
     }
     closeMobileSidebar();
-    showToast('Cliquez sur la carte pour créer un point GPS « Recherche NOTAM » (cercle Cyan).', 'info', 3400);
+    showToast('Cliquez sur la carte pour créer un point GPS « Recherche NOTAM » (cercle Rose Magenta).', 'info', 3400);
   } else {
-    btnTool?.classList.remove('ring-2', 'ring-cyan-600', 'bg-cyan-100');
-    btnSidebarNew?.classList.remove('ring-2', 'ring-cyan-900');
+    btnTool?.classList.remove('ring-2', 'ring-pink-600', 'bg-pink-100');
+    btnSidebarNew?.classList.remove('ring-2', 'ring-pink-900');
 
     if (!currentTool && badge) {
       badge.textContent = 'Navigation';
@@ -2275,7 +2268,6 @@ function initDelegatedNotamActions() {
   if (document._casdarNotamDelegationBound) return;
   document._casdarNotamDelegationBound = true;
 
-  // Phase de capture : fonctionne à la fois dans les modales, la barre latérale et les popups Leaflet
   document.addEventListener('click', (ev) => {
     // 1. Actions sur les points persistants « Recherche NOTAM »
     const spBtn = ev.target?.closest?.('[data-notam-search-action]');
@@ -2335,18 +2327,18 @@ function initModule06NotamDrone() {
 
   if (typeof INFO_HELP_TOPICS === 'object') {
     INFO_HELP_TOPICS.notam_drone = {
-      title: 'Workflow Recherche NOTAM (Cyan) · Résultats NOTAM · Zones rouges',
+      title: 'Workflow Recherche NOTAM (Rose Magenta) · Résultats NOTAM · Zones rouges',
       html: `
         <div class="space-y-2.5">
           <p>Les couches Drone sont regroupées dans <strong>Fonds de carte &amp; Couches → Drone</strong> en 4 niveaux complémentaires :</p>
           <ul class="list-disc pl-4 space-y-1">
             <li><strong>1. Carte UAS (IGN / DGAC) :</strong> restrictions permanentes de vol drone en catégorie Ouverte.</li>
-            <li><strong>2. Recherche NOTAM (cercles Cyan <code>#06b6d4</code>) :</strong> points GPS persistants enregistrés sur le projet (5 / 10 / 20 km). Le point central affiche son nom et sa date sur 2 lignes, ne grossit pas au dézoom et passe automatiquement du <strong>vert au rouge après 7 jours</strong> (délai réglable dans le menu de gauche).</li>
-            <li><strong>3. NOTAM (cercles de résultats) :</strong> affiche les NOTAM issus d'Autorouter ou d'un PDF SOFIA-Briefing (toutes pages lues). En cas de superposition, <strong>le plus petit cercle est toujours cliquable en premier</strong>, et le bouton <em>Effacer</em> vide uniquement ces résultats sans toucher à vos points Recherche NOTAM.</li>
-            <li><strong>4. Zones statut rouge (drone) :</strong> tout NOTAM retenu ou écarté peut être prévisualisé (<em>Localiser</em>) puis validé en Zone rouge (0 ha), avec <strong>suppression automatique</strong> dès que la date/heure de fin du NOTAM est dépassée.</li>
+            <li><strong>2. Recherche NOTAM (cercles Rose Magenta <code>#db2777</code>) :</strong> points GPS persistants enregistrés sur le projet (5 / 10 / 20 km). Le point central affiche son nom et sa date sur 2 lignes, reste compact au dézoom et passe du <strong>vert au rouge après 7 jours</strong> (délai réglable à gauche).</li>
+            <li><strong>3. NOTAM (cercles de résultats) :</strong> affiche en <strong>Violet (<code>#7c3aed</code>)</strong> les dangers 0–150 m / obstacles, en <strong>Orange (<code>#f59e0b</code>)</strong> les activités Drone (<code>WU</code>) / Aéromodélisme et en <strong>Rouge</strong> les ZRT. En cas de superposition, <strong>le plus petit cercle est cliquable en premier</strong>.</li>
+            <li><strong>4. Zones statut rouge (drone) :</strong> chaque zone rouge validée dispose d'une case et d'un curseur d'intensité dans son encart de liste (réactivables en bloc depuis la barre <em>Zones statut rouge</em> du menu <em>Drone</em>), et s'efface de la base une fois la date de fin du NOTAM dépassée.</li>
           </ul>
           <div class="rounded-xl bg-amber-50 border border-amber-300 p-3 text-amber-950 text-[11px]">
-            <strong>Rappel DGAC :</strong> dans SOFIA-Briefing, ouvrez le formulaire via <em>Préparation → NOTAM / Autres options → Zone (PIB Area) → Cylindre</em>, et vérifiez toujours les cartes <strong>SUP AIP</strong> / créneaux <strong>RTBA</strong> avant décollage.
+            <strong>Rappel DGAC :</strong> dans SOFIA-Briefing, ouvrez le formulaire via <em>Préparation → NOTAM / Autres options → Zone (PIB Area) → Cylindre</em>, et vérifiez les cartes <strong>SUP AIP</strong> / créneaux <strong>RTBA</strong> avant décollage.
           </div>
         </div>
       `
@@ -2356,7 +2348,6 @@ function initModule06NotamDrone() {
   ensureNotamMapPaneAndLayer();
   initDelegatedNotamActions();
 
-  // Liaison des boutons existants dans index.html
   document.getElementById('btn-tool-notam-gps')?.addEventListener('click', () => {
     setNotamGpsPickMode(!notamGpsPickActive);
   });
@@ -2366,7 +2357,6 @@ function initModule06NotamDrone() {
     setNotamGpsPickMode(!notamGpsPickActive);
   });
 
-  // Réglage du délai d'obsolescence (7 jours par défaut) dans l'encart gauche
   const staleInput = document.getElementById('notam-stale-days-input');
   if (staleInput) {
     staleInput.value = String(getEffectiveNotamStaleDays());
@@ -2390,7 +2380,6 @@ function initModule06NotamDrone() {
     });
   }
 
-  // Bouton « Vérifier NOTAM Drone » dans la Fiche Îlot
   document.getElementById('btn-ilot-check-notam')?.addEventListener('click', () => {
     if (!currentModalDraftParcel?.geometry) return;
     const center = getGeometryCenterLatLng(currentModalDraftParcel.geometry);
