@@ -1,6 +1,7 @@
 /* =========================================================================
    CASDAR PROJECT — FEUILLE DE STYLE PRINCIPALE (css/app.css)
    Multi-projets : Agriculture (Émeraude/Bleu) & Forêt post-incendie (Ambre/Terre cuite)
+   PWA Mobile Terrain · Sous-sections Couches · Recherche NOTAM (Cyan) & Gomme tactile
    ========================================================================= */
 
 :root {
@@ -12,6 +13,11 @@
   --status-demande_adhesion: #166534;
   --status-adhesion_validee: #4ade80;
   --status-operationnel: #1e40af;
+
+  /* Couleur dédiée aux cercles « Recherche NOTAM » */
+  --notam-search-cyan: #06b6d4;
+  --notam-pin-fresh: #10b981;
+  --notam-pin-stale: #ef4444;
 
   /* Alias historiques conservés pour compatibilité */
   --col-prosp-verifier: #facc15;
@@ -50,7 +56,7 @@ body[data-theme="foret"] {
 }
 
 /* =========================================================================
-   1. BASE, BARRES DE DÉFILEMENT, ACCORDÉONS & CURSEURS SIG
+   1. BASE, MODE WEB APP PLEIN ÉCRAN (PWA), BARRES DE DÉFILEMENT & SLIDERS
    ========================================================================= */
 * {
   box-sizing: border-box;
@@ -65,6 +71,23 @@ body {
   overflow: hidden;
   background: #0f172a;
   color: #0f172a;
+}
+
+@media (display-mode: standalone) {
+  #topbar {
+    padding-top: env(safe-area-inset-top, 0px);
+    height: calc(3.5rem + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* Utilitaires de compatibilité Tailwind 3.4 */
+.shadow-2xs {
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.06);
+}
+
+.backdrop-blur-xs {
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 
 ::-webkit-scrollbar {
@@ -187,7 +210,7 @@ body[data-project-etat="cloture"][data-can-admin="false"] .btn-popup-adh-declare
 }
 
 /* =========================================================================
-   3. CARTE LEAFLET, PANES TRAVERSANTS & SURBRILLANCE AU SURVOL
+   3. CARTE LEAFLET, BOUTON « MA POSITION GPS » & POINTS RECHERCHE NOTAM
    ========================================================================= */
 #map {
   width: 100%;
@@ -225,6 +248,133 @@ path.casdar-parcel-hovered {
 
 .ilot-map-tooltip::before {
   display: none;
+}
+
+/* Bouton flottant « Ma position GPS » (juste au-dessus des boutons +/- de zoom) */
+#btn-locate-me {
+  position: absolute;
+  right: 10px;
+  bottom: 92px;
+  z-index: 1000;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid rgba(15, 23, 42, 0.22);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: all 0.15s ease;
+}
+
+#btn-locate-me:hover {
+  background: #f8fafc;
+  color: #0284c7;
+}
+
+#btn-locate-me.is-active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+#btn-locate-me.is-locating i {
+  animation: pulseGpsIcon 1s ease-in-out infinite;
+}
+
+@keyframes pulseGpsIcon {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.2); opacity: 0.65; }
+}
+
+/* Point bleu « Ma position GPS » sur la carte */
+.user-gps-dot {
+  width: 16px !important;
+  height: 16px !important;
+  margin-left: -8px !important;
+  margin-top: -8px !important;
+  border-radius: 9999px;
+  background: #0284c7;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.32), 0 2px 6px rgba(15, 23, 42, 0.45);
+}
+
+/* Points GPS persistants « Recherche NOTAM » (Vert < délai, Rouge >= délai) */
+.notam-search-marker-wrap {
+  background: transparent !important;
+  border: none !important;
+}
+
+.notam-search-pin {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--notam-pin-fresh);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.55);
+  margin: 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.notam-search-pin.is-stale {
+  background: var(--notam-pin-stale);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35), 0 1px 5px rgba(15, 23, 42, 0.6);
+}
+
+.notam-search-label {
+  margin-top: 3px;
+  background: rgba(15, 23, 42, 0.90);
+  color: #f8fafc;
+  border: 1px solid rgba(6, 182, 212, 0.55);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.notam-search-label.is-stale {
+  border-color: rgba(239, 68, 68, 0.85);
+}
+
+.notam-search-label .ns-line1 {
+  display: block;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.notam-search-label .ns-line2 {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  color: #67e8f9;
+}
+
+.notam-search-label.is-stale .ns-line2 {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+/* Limitation automatique de la taille au dézoom (anti-encombrement carte) */
+#map.zoom-hide-notam-labels .notam-search-label {
+  display: none !important;
+}
+
+#map.zoom-compact-notam-pins .notam-search-pin {
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+}
+
+#map.zoom-hide-notam-pins .notam-search-marker-wrap {
+  display: none !important;
 }
 
 /* =========================================================================
@@ -318,7 +468,7 @@ path.casdar-parcel-hovered {
 }
 
 /* =========================================================================
-   5. POIGNÉES D'ÉDITION GÉOMÉTRIQUE (LIMITES & PÉRIMÈTRES / COULOIRS)
+   5. POIGNÉES D'ÉDITION GÉOMÉTRIQUE & MODE TACTILE « GOMME SOMMET »
    ========================================================================= */
 .vertex-handle {
   width: 12px !important;
@@ -330,6 +480,24 @@ path.casdar-parcel-hovered {
   border: 2.5px solid #10b981 !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   cursor: grab;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+/* En mode tactile « Gomme sommet », les sommets grossissent en rouge pour suppression au toucher */
+body.vertex-eraser-active .vertex-handle {
+  width: 16px !important;
+  height: 16px !important;
+  margin-left: -8px !important;
+  margin-top: -8px !important;
+  background: #fee2e2 !important;
+  border: 3px solid #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.28), 0 2px 5px rgba(0, 0, 0, 0.45);
+  cursor: pointer !important;
+}
+
+body.vertex-eraser-active .vertex-handle-midpoint {
+  opacity: 0.2 !important;
+  pointer-events: none !important;
 }
 
 .vertex-handle-midpoint {
@@ -454,10 +622,10 @@ body[data-role="visitor"] #ilots-list-container,
   /* Le tiroir MENU s'ouvre proprement sous la barre noire (56px / 3.5rem) */
   #sidebar,
   #sidebar-backdrop {
-    top: 3.5rem !important;
+    top: calc(3.5rem + env(safe-area-inset-top, 0px)) !important;
     bottom: 0 !important;
-    height: calc(100vh - 3.5rem) !important;
-    height: calc(100dvh - 3.5rem) !important;
+    height: calc(100vh - 3.5rem - env(safe-area-inset-top, 0px)) !important;
+    height: calc(100dvh - 3.5rem - env(safe-area-inset-top, 0px)) !important;
   }
 
   /* Barre haute mobile épurée entre le bouton MENU / logo et les boutons de session */
