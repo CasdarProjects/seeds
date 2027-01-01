@@ -1,6 +1,7 @@
 // =========================================================================
-// CASDAR PROJECT — MODULE 02 : CARTE LEAFLET, FLUX IGN WMTS/WFS, BD FORÊT V2,
-// 3 MODES DE PÉRIMÈTRES, COUCHES INCENDIE, CHARGEUR QGIS, RECHERCHES & MESURE
+// CASDAR PROJECT — MODULE 02 (PARTIE 1 / 2) : CARTE LEAFLET, FLUX IGN WMTS,
+// MA POSITION GPS TERRAIN, DÉLÉGATION SÉCURISÉE SANS ONCLICK (A1),
+// 3 MODES DE PÉRIMÈTRES, COUCHES INCENDIE & GESTIONNAIRE QGIS
 // =========================================================================
 
 const HOVER_FIXED_WEIGHT_PX = 3.5;
@@ -13,6 +14,13 @@ let tooltipPointerCheckRaf = null;
 let isApplyingProfilePrefs = false;
 let autoFittedSessionProjectKey = null;
 let explicitProjectFitUntil = 0;
+let lastNationalPolygonMode = null;
+
+// État du bouton terrain « Ma position GPS » (#btn-locate-me)
+let userGpsWatchId = null;
+let userGpsLayerGroup = null;
+let userGpsLastLatLng = null;
+let userGpsCenteredOnce = false;
 
 const BASE_LAYER_PREF_DEFS = [
   { key: 'couloir', toggleId: 'layer-toggle-couloir', sliderId: 'layer-opacity-couloir', valId: 'layer-opacity-val-couloir', kind: 'couloir', defVisAgri: true, defVisForet: true, defPct: 85 },
@@ -25,7 +33,16 @@ const BASE_LAYER_PREF_DEFS = [
   { key: 'rpg', toggleId: 'layer-toggle-rpg', sliderId: 'layer-opacity-rpg', valId: 'layer-opacity-val-rpg', defVisAgri: false, defVisForet: false, defPct: 65 },
   { key: 'cadastre', toggleId: 'layer-toggle-cadastre', sliderId: 'layer-opacity-cadastre', valId: 'layer-opacity-val-cadastre', defVisAgri: false, defVisForet: false, defPct: 85 },
   { key: 'routes', toggleId: 'layer-toggle-routes', sliderId: 'layer-opacity-routes', valId: 'layer-opacity-val-routes', defVisAgri: false, defVisForet: false, defPct: 80 },
-  { key: 'uas', toggleId: 'layer-toggle-uas', sliderId: 'layer-opacity-uas', valId: 'layer-opacity-val-uas', defVisAgri: false, defVisForet: false, defPct: 65, adminOnly: true }
+  { key: 'uas', toggleId: 'layer-toggle-uas', sliderId: 'layer-opacity-uas', valId: 'layer-opacity-val-uas', defVisAgri: false, defVisForet: false, defPct: 65, adminOnly: true },
+  { key: 'notamSearch', toggleId: 'layer-toggle-notam-search', sliderId: 'layer-opacity-notam-search', valId: 'layer-opacity-val-notam-search', kind: 'notamSearch', defVisAgri: true, defVisForet: true, defPct: 85, adminOnly: true },
+  { key: 'notam', toggleId: 'layer-toggle-notam', sliderId: 'layer-opacity-notam', valId: 'layer-opacity-val-notam', kind: 'notam', defVisAgri: true, defVisForet: true, defPct: 90, adminOnly: true }
+];
+
+const LAYER_SUBSECTION_IDS = [
+  'layers-sec-parcelles',
+  'qgis-layers-block',
+  'layers-sec-ign',
+  'layers-sec-drone'
 ];
 
 // =========================================================================
@@ -53,18 +70,63 @@ function createIgnWmtsLayer(layerName, options = {}) {
 }
 
 function scheduleBboxReload(delayMs = 280) {
-  // Pas de requête parcellaire en arrière-plan tant que la modale d'accueil initiale est ouverte
   if (welcomePortalOpenOnBoot) return;
+  if (isNationalMasterView && map && map.getZoom() < NATIONAL_VIEW_POLYGON_MIN_ZOOM) return;
   if (!isNationalMasterView && isAdmin() && adminAllParcelsLoaded) return;
 
   if (bboxReloadTimer) clearTimeout(bboxReloadTimer);
   bboxReloadTimer = setTimeout(() => {
     if (welcomePortalOpenOnBoot) return;
+    if (isNationalMasterView && map && map.getZoom() < NATIONAL_VIEW_POLYGON_MIN_ZOOM) return;
     if (!isNationalMasterView && isAdmin() && adminAllParcelsLoaded) return;
     if (typeof loadParcelsInViewport === 'function') {
       loadParcelsInViewport();
     }
   }, delayMs);
+}
+
+// Limitation automatique de la taille des points « Recherche NOTAM » au dézoom
+// & bascule automatique Points colorés <-> Polygones en Vue nationale Master
+function syncMapZoomDependentClasses() {
+  if (!map) return;
+  const z = map.getZoom();
+  const container = map.getContainer();
+  if (container) {
+    // Sous le zoom 9 : point central + étiquette 2 lignes (Nom + Date) masqués
+    container.classList.toggle('zoom-hide-notam-pins', z < 9);
+    // Zooms 9 et 10 : pastille compacte (7px) pour ne pas grossir au dézoom
+    container.classList.toggle('zoom-compact-notam-pins', z >= 9 && z <= 10);
+    // Étiquette 2 lignes masquée sous le zoom 10 pour éviter tout chevauchement régional
+    container.classList.toggle('zoom-hide-notam-labels', z < 10);
+  }
+
+  if (isNationalMasterView) {
+    const showPolygonsNow = z >= NATIONAL_VIEW_POLYGON_MIN_ZOOM;
+    if (lastNationalPolygonMode !== null && lastNationalPolygonMode !== showPolygonsNow) {
+      lastNationalPolygonMode = showPolygonsNow;
+      if (showPolygonsNow) {
+        scheduleBboxReload(80);
+      } else if (typeof renderParcelsOnMapAndList === 'function') {
+        renderParcelsOnMapAndList();
+      }
+    } else {
+      lastNationalPolygonMode = showPolygonsNow;
+    }
+  } else {
+    lastNationalPolygonMode = null;
+  }
+}
+
+function setNotamSearchLayerOpacity(ratio) {
+  if (!map) return;
+  const pane = map.getPane('notamSearchPane');
+  if (pane) pane.style.opacity = String(Math.max(0, Math.min(1, Number(ratio) || 0)));
+}
+
+function setNotamResultsLayerOpacity(ratio) {
+  if (!map) return;
+  const pane = map.getPane('notamPane');
+  if (pane) pane.style.opacity = String(Math.max(0, Math.min(1, Number(ratio) || 0)));
 }
 
 function initMap() {
@@ -100,19 +162,20 @@ function initMap() {
     pane.style.pointerEvents = 'none';
   });
 
-  // Panes vectoriels contextuels (sévérité incendie Admin & vecteurs QGIS)
-  const fireGradingPane = map.createPane('fireGradingPane');
-  fireGradingPane.style.zIndex = '360';
+  // Panes vectoriels contextuels (sévérité incendie, Drone NOTAM & vecteurs QGIS)
+  map.createPane('fireGradingPane').style.zIndex = '360';
+  map.createPane('notamSearchPane').style.zIndex = '367';
+  map.createPane('notamPane').style.zIndex = '368';
+  map.createPane('qgisVectorPane').style.zIndex = '370';
 
-  const qgisVectorPane = map.createPane('qgisVectorPane');
-  qgisVectorPane.style.zIndex = '370';
-
-  // 3 panes parcellaires métier + sélection & mesure
+  // 3 panes parcellaires métier + points Vue nationale Master + sélection, mesure & GPS terrain
   map.createPane('prospectionPane').style.zIndex = '410';
   map.createPane('interdictionPane').style.zIndex = '420';
   map.createPane('adhesionPane').style.zIndex = '430';
+  map.createPane('nationalPointsPane').style.zIndex = '435';
   map.createPane('selectionPane').style.zIndex = '455';
   map.createPane('measurePane').style.zIndex = '465';
+  map.createPane('userGpsPane').style.zIndex = '475';
 
   // Couches rasters IGN & OpenStreetMap
   mapLayers.ortho = createIgnWmtsLayer('ORTHOIMAGERY.ORTHOPHOTOS', {
@@ -187,41 +250,55 @@ function initMap() {
     attribution: '&copy; IGN / DGAC UAS'
   });
 
-  // Groupes vectoriels périmètre & incendie
+  // Groupes vectoriels périmètre, incendie & couches Drone NOTAM
   couloirLayerGroup = L.layerGroup();
   fireOuterLayerGroup = L.layerGroup();
   fireGradingLayerGroup = L.layerGroup();
+  notamSearchLayerGroup = L.featureGroup([], { pane: 'notamSearchPane' });
+  window.casdarNotamResultsGroup = window.casdarNotamResultsGroup || L.featureGroup([], { pane: 'notamPane' });
 
   mapLayers.couloir = couloirLayerGroup;
   mapLayers.fireOuter = fireOuterLayerGroup;
   mapLayers.fireGrading = fireGradingLayerGroup;
+  mapLayers.notamSearch = notamSearchLayerGroup;
+  mapLayers.notam = window.casdarNotamResultsGroup;
 
-  // Groupes parcellaires & outils
+  // Groupes parcellaires, Vue nationale (Canvas), outils & suivi GPS terrain
   prospectionLayerGroup = L.featureGroup([], { pane: 'prospectionPane' }).addTo(map);
   interdictionLayerGroup = L.featureGroup([], { pane: 'interdictionPane' }).addTo(map);
   adhesionLayerGroup = L.featureGroup([], { pane: 'adhesionPane' }).addTo(map);
+
+  nationalCanvasRenderer = L.canvas({ pane: 'nationalPointsPane', padding: 0.5 });
+  nationalPointsLayerGroup = L.layerGroup().addTo(map);
 
   selectionLayerGroup = L.featureGroup([], { pane: 'selectionPane' }).addTo(map);
   searchHighlightLayerGroup = L.featureGroup([], { pane: 'selectionPane' }).addTo(map);
   gpsTargetLayerGroup = L.featureGroup([], { pane: 'selectionPane' }).addTo(map);
   measureLayerGroup = L.featureGroup([], { pane: 'measurePane' }).addTo(map);
+  userGpsLayerGroup = L.featureGroup([], { pane: 'userGpsPane' }).addTo(map);
 
-  // Fonds par défaut au démarrage (vue France neutre en attendant le choix projet ou le routage URL)
+  // Fonds par défaut au démarrage
   mapLayers.planign.addTo(map);
   mapLayers.couloir.addTo(map);
   map.setView([46.2, 2.3], 6);
+  syncMapZoomDependentClasses();
 
   map.on('popupopen', (e) => {
     if (e && e.popup) makePopupDraggable(e.popup);
   });
 
   map.on('moveend', () => scheduleBboxReload(280));
-  map.on('zoomend', () => scheduleBboxReload(280));
+  map.on('zoomend', () => {
+    syncMapZoomDependentClasses();
+    scheduleBboxReload(280);
+  });
   map.on('click', handleGlobalMapClick);
   map.on('mousemove', handleGlobalMapMouseMove);
   map.on('dblclick', handleGlobalMapDblClick);
 
   initParcelHoverAndTooltipGuardian();
+  initDelegatedMapActions();
+  initUserGpsLocateButton();
   bindLayerControls();
   bindQuickZooms();
   applyFamilyPanesOpacity();
@@ -229,7 +306,7 @@ function initMap() {
 }
 
 // =========================================================================
-// 2. SURBRILLANCE FIXE (3.5 PX) & GARDIEN ANTI-ÉTIQUETTES FANTÔMES (V10/V12)
+// 2. SURBRILLANCE FIXE (3.5 PX) & GARDIEN ANTI-ÉTIQUETTES FANTÔMES
 // =========================================================================
 function closeTooltipOnLayerTree(layer) {
   if (!layer) return;
@@ -403,7 +480,7 @@ function initParcelHoverAndTooltipGuardian() {
         window.purgeStuckMapTooltips();
         return;
       }
-      if (target.closest?.('.leaflet-popup, .leaflet-control, #measure-toolbar, #adh-floating-declare-box, #presentation-banner')) {
+      if (target.closest?.('.leaflet-popup, .leaflet-control, #btn-locate-me, #measure-toolbar, #adh-floating-declare-box, #presentation-banner')) {
         window.purgeStuckMapTooltips();
         return;
       }
@@ -431,8 +508,55 @@ function initParcelHoverAndTooltipGuardian() {
 }
 
 // =========================================================================
-// 3. POPUPS DÉPLAÇABLES, REPÈRE GPS URL & GESTION DES PANES TRAVERSANTS
+// 3. POPUPS DÉPLAÇABLES, DÉLÉGATION DATA-MAP-ACTION (A1), BOUTON « MA POSITION
+//    GPS » TERRAIN & GESTION DES PANES TRAVERSANTS
 // =========================================================================
+
+// Écouteur délégué en phase de capture (traverse L.DomEvent.disableClickPropagation des popups Leaflet)
+function initDelegatedMapActions() {
+  if (document._casdarMapActionsBound) return;
+  document._casdarMapActionsBound = true;
+
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-map-action]');
+    if (!btn) return;
+
+    const action = btn.getAttribute('data-map-action');
+    if (!action) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    if (action === 'clear-gps-target') {
+      window.clearGpsTargetMarker();
+    } else if (action === 'stop-user-gps') {
+      window.stopUserGpsTracking(true);
+    } else if (action === 'clear-search-highlight') {
+      window.clearSearchHighlight();
+    } else if (action === 'inspect-point') {
+      const lat = parseFloat(btn.getAttribute('data-lat') || '');
+      const lng = parseFloat(btn.getAttribute('data-lng') || '');
+      if (Number.isFinite(lat) && Number.isFinite(lng) && typeof window.handleInspectRpgClick === 'function') {
+        window.handleInspectRpgClick({ lat, lng });
+      }
+    } else if (action === 'select-searched-cadastre') {
+      const cadKey = btn.getAttribute('data-cad-key') || '';
+      if (cadKey && typeof window.selectSearchedCadastreParcel === 'function') {
+        window.selectSearchedCadastreParcel(cadKey);
+      }
+    } else if (action === 'inspect-searched-cadastre') {
+      const cadKey = btn.getAttribute('data-cad-key') || '';
+      if (cadKey && typeof window.inspectRpgForSearchedCadastre === 'function') {
+        window.inspectRpgForSearchedCadastre(cadKey);
+      }
+    } else if (action === 'open-auth-adherent') {
+      if (typeof window.openAuthModal === 'function') {
+        window.openAuthModal('adherent', 'login');
+      }
+    }
+  }, true);
+}
+
 function buildDraggablePopupHtml(titleHtml, bodyHtml) {
   return `
     <div class="select-text">
@@ -558,11 +682,11 @@ function placeGpsTargetMarker(gpsParams) {
         </p>
         <div class="flex items-center gap-1.5">
           <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer"
-             class="btn-gmaps-target flex-1 py-1.5 px-2.5">
+            class="btn-gmaps-target flex-1 py-1.5 px-2.5">
             <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
             <span>Google Maps</span>
           </a>
-          <button type="button" onclick="clearGpsTargetMarker()"
+          <button type="button" data-map-action="clear-gps-target"
             class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-semibold transition">
             Effacer
           </button>
@@ -578,12 +702,156 @@ window.clearGpsTargetMarker = function clearGpsTargetMarker() {
   map?.closePopup();
 };
 
+// --- Bouton terrain « Ma position GPS » (#btn-locate-me) en suivi temps réel ---
+window.stopUserGpsTracking = function stopUserGpsTracking(showNotice = false) {
+  if (userGpsWatchId !== null && navigator.geolocation) {
+    try { navigator.geolocation.clearWatch(userGpsWatchId); } catch (_) { /* ignore */ }
+  }
+  userGpsWatchId = null;
+  userGpsLastLatLng = null;
+  userGpsCenteredOnce = false;
+  userGpsLayerGroup?.clearLayers();
+
+  const btn = document.getElementById('btn-locate-me');
+  btn?.classList.remove('is-active', 'is-locating');
+  map?.closePopup();
+
+  if (showNotice) {
+    showToast('Suivi GPS désactivé.', 'info', 2200);
+  }
+};
+
+function renderUserGpsPosition(pos) {
+  if (!map || !userGpsLayerGroup || !pos?.coords) return;
+  const lat = Number(pos.coords.latitude);
+  const lng = Number(pos.coords.longitude);
+  const acc = Math.max(4, Math.round(Number(pos.coords.accuracy) || 15));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  const btn = document.getElementById('btn-locate-me');
+  btn?.classList.remove('is-locating');
+  btn?.classList.add('is-active');
+
+  userGpsLastLatLng = L.latLng(lat, lng);
+  userGpsLayerGroup.clearLayers();
+
+  if (acc <= 2500) {
+    L.circle([lat, lng], {
+      pane: 'userGpsPane',
+      interactive: false,
+      radius: acc,
+      color: '#0284c7',
+      weight: 1.4,
+      opacity: 0.55,
+      fillColor: '#38bdf8',
+      fillOpacity: 0.12
+    }).addTo(userGpsLayerGroup);
+  }
+
+  const dotMarker = L.marker([lat, lng], {
+    pane: 'userGpsPane',
+    icon: L.divIcon({
+      className: 'user-gps-dot',
+      iconSize: [16, 16]
+    })
+  }).addTo(userGpsLayerGroup);
+
+  const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  const popupHtml = buildDraggablePopupHtml(
+    '<i class="fa-solid fa-location-crosshairs text-sky-400"></i><span>Ma position GPS terrain</span>',
+    `
+      <div class="p-3 space-y-2 text-xs text-slate-700">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-[11px] text-slate-800">${lat.toFixed(5)}, ${lng.toFixed(5)}</span>
+          <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-bold text-[10px]">± ${acc.toLocaleString('fr-FR')} m</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer"
+            class="btn-gmaps-target flex-1 py-1.5 px-2.5">
+            <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
+            <span>Google Maps</span>
+          </a>
+          <button type="button" data-map-action="stop-user-gps"
+            class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-red-600 text-white text-[11px] font-semibold transition">
+            Arrêter
+          </button>
+        </div>
+      </div>
+    `
+  );
+  dotMarker.bindPopup(popupHtml);
+
+  if (!userGpsCenteredOnce) {
+    userGpsCenteredOnce = true;
+    map.setView([lat, lng], Math.max(map.getZoom(), 16), { animate: true });
+    showToast(`Position GPS acquise (précision ± ${acc} m).`, 'success', 2800);
+  }
+}
+
+function toggleUserGpsTracking() {
+  if (!map) return;
+  if (!navigator.geolocation) {
+    showToast("La géolocalisation GPS n'est pas prise en charge par ce navigateur.", 'warning');
+    return;
+  }
+
+  // Si déjà actif : recentrer si l'utilisateur a déplacé la carte, sinon couper le suivi
+  if (userGpsWatchId !== null) {
+    if (userGpsLastLatLng && map.getCenter().distanceTo(userGpsLastLatLng) > 45) {
+      map.setView(userGpsLastLatLng, Math.max(map.getZoom(), 16), { animate: true });
+      showToast('Carte recentrée sur votre position GPS.', 'info', 2000);
+      return;
+    }
+    window.stopUserGpsTracking(true);
+    return;
+  }
+
+  const btn = document.getElementById('btn-locate-me');
+  btn?.classList.add('is-locating');
+  userGpsCenteredOnce = false;
+  closeMobileSidebar();
+
+  userGpsWatchId = navigator.geolocation.watchPosition(
+    (pos) => renderUserGpsPosition(pos),
+    (err) => {
+      window.stopUserGpsTracking(false);
+      if (err?.code === 1) {
+        showToast("Accès à la position GPS refusé. Autorisez la localisation dans les réglages du navigateur.", 'warning', 4800);
+      } else {
+        showToast('Signal GPS indisponible ou trop faible pour le moment.', 'warning', 3800);
+      }
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 5000,
+      timeout: 15000
+    }
+  );
+}
+
+function initUserGpsLocateButton() {
+  const btn = document.getElementById('btn-locate-me');
+  if (!btn || btn._casdarBound) return;
+  btn._casdarBound = true;
+  if (window.L?.DomEvent) {
+    L.DomEvent.disableClickPropagation(btn);
+  }
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    toggleUserGpsTracking();
+  });
+}
+
 function syncInteractivePanesPointerEvents() {
   if (!map) return;
   const prospPane = map.getPane('prospectionPane');
   const interPane = map.getPane('interdictionPane');
   const adhPane = map.getPane('adhesionPane');
+  const natPane = map.getPane('nationalPointsPane');
   const fireGradPane = map.getPane('fireGradingPane');
+  const notamSearchPane = map.getPane('notamSearchPane');
+  const notamPane = map.getPane('notamPane');
   const qgisVecPane = map.getPane('qgisVectorPane');
 
   const setPaneInteractive = (pane, enabled) => {
@@ -594,6 +862,7 @@ function syncInteractivePanesPointerEvents() {
 
   const bypassAllPolygons =
     measureMode !== null ||
+    Boolean(window.casdarNotamPickActive) ||
     currentTool === 'edit_geom' ||
     currentTool === 'cutout_split' ||
     currentTool === 'couloir_edit' ||
@@ -603,7 +872,10 @@ function syncInteractivePanesPointerEvents() {
     setPaneInteractive(prospPane, false);
     setPaneInteractive(interPane, false);
     setPaneInteractive(adhPane, false);
+    setPaneInteractive(natPane, false);
     setPaneInteractive(fireGradPane, false);
+    setPaneInteractive(notamSearchPane, false);
+    setPaneInteractive(notamPane, false);
     setPaneInteractive(qgisVecPane, false);
     return;
   }
@@ -612,7 +884,10 @@ function syncInteractivePanesPointerEvents() {
     setPaneInteractive(prospPane, false);
     setPaneInteractive(interPane, true);
     setPaneInteractive(adhPane, true);
+    setPaneInteractive(natPane, false);
     setPaneInteractive(fireGradPane, false);
+    setPaneInteractive(notamSearchPane, false);
+    setPaneInteractive(notamPane, false);
     setPaneInteractive(qgisVecPane, false);
     return;
   }
@@ -620,7 +895,10 @@ function syncInteractivePanesPointerEvents() {
   setPaneInteractive(prospPane, true);
   setPaneInteractive(interPane, true);
   setPaneInteractive(adhPane, true);
+  setPaneInteractive(natPane, true);
   setPaneInteractive(fireGradPane, true);
+  setPaneInteractive(notamSearchPane, true);
+  setPaneInteractive(notamPane, true);
   setPaneInteractive(qgisVecPane, true);
 }
 
@@ -670,7 +948,6 @@ function populateCouloirGroupLayers(group = couloirLayerGroup) {
   const op = Number.isFinite(Number(couloirConfig.opacity)) ? Number(couloirConfig.opacity) : 0.85;
   const pType = getActivePerimeterType();
 
-  // Vue Nationale Master : affiche l'emprise de chaque projet actif sur la carte de France
   if (pType === 'national') {
     (projectsCatalog || []).forEach((proj) => {
       if (!proj || proj.actif === false) return;
@@ -712,7 +989,6 @@ function populateCouloirGroupLayers(group = couloirLayerGroup) {
     return;
   }
 
-  // Mode 3 : Sans périmètre dessiné (ex : Forêt post-incendie)
   if (pType === 'aucun') {
     if (Array.isArray(activeProject?.bounds) && activeProject.bounds.length === 2) {
       QUICK_ZOOM_TARGETS.couloir = { bounds: activeProject.bounds };
@@ -723,7 +999,6 @@ function populateCouloirGroupLayers(group = couloirLayerGroup) {
   const strokeColor = isForetTheme() ? '#ea580c' : '#0ea5e9';
   const axisColor = isForetTheme() ? '#fb923c' : '#38bdf8';
 
-  // Mode 2 : Enveloppe communale ou Polygone libre
   if (pType === 'communes' || pType === 'polygone') {
     const polyGeom = extractPureGeometry(couloirConfig.polygonGeojson || activeProject?.perimetre_config?.polygonGeojson);
     if (!polyGeom) return;
@@ -759,7 +1034,6 @@ function populateCouloirGroupLayers(group = couloirLayerGroup) {
     return;
   }
 
-  // Mode 1 : Couloir / Axe tampon (modèle Carbonne & Camargue Verte)
   if (!Array.isArray(couloirConfig.axisLngLat) || couloirConfig.axisLngLat.length < 2) return;
   try {
     const axisLine = turf.lineString(couloirConfig.axisLngLat);
@@ -951,7 +1225,6 @@ function fitMapToActiveCouloir(forceExplicit = false) {
   const slugKey = isNationalMasterView ? '__all__' : (activeProject?.slug || 'default');
   const sessionKey = `${currentUser?.id ? `u_${currentUser.id}` : 'visitor'}:${slugKey}`;
 
-  // Garde V10 : évite tout dézoom involontaire au simple retour sur l'onglet internet
   if (!forceExplicit && now > explicitProjectFitUntil && autoFittedSessionProjectKey === sessionKey) {
     return;
   }
@@ -1186,10 +1459,10 @@ function invalidateFireGeojsonCache(url = null) {
 
 async function fetchCachedGeojsonUrl(url, cacheMap = fireGeojsonUrlCache) {
   const cleanUrl = String(url || '').trim();
-  if (!cleanUrl) return null;
+  if (!cleanUrl || !isAllowedExternalLayerUrl(cleanUrl)) return null;
   if (cacheMap.has(cleanUrl)) return cacheMap.get(cleanUrl);
 
-  const resp = await fetch(cleanUrl);
+  const resp = await fetch(cleanUrl, { credentials: 'omit' });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   const data = await resp.json();
   cacheMap.set(cleanUrl, data);
@@ -1266,7 +1539,6 @@ async function loadProjectFireLayers(project = activeProject) {
   }
   cardOuter?.classList.remove('hidden');
 
-  // 1. Couche publique : Contour extérieur global de la zone brûlée
   try {
     const outerData = fireCfg.outer_geojson
       || (fireCfg.outer_geojson_url ? await fetchCachedGeojsonUrl(fireCfg.outer_geojson_url) : null);
@@ -1290,7 +1562,6 @@ async function loadProjectFireLayers(project = activeProject) {
       });
       fireOuterLayerGroup.addLayer(outerLayer);
 
-      // Si le projet est sans périmètre dessiné, le contour du feu sert aussi de cible "Vue globale" (+15 %)
       if (project.perimetre_type === 'aucun') {
         const b = outerLayer.getBounds();
         if (b.isValid()) {
@@ -1305,7 +1576,6 @@ async function loadProjectFireLayers(project = activeProject) {
     console.warn('Chargement contour incendie ignoré :', err);
   }
 
-  // 2. Couche Admin / Master uniquement : Sous-zones de sévérité (Copernicus Grading)
   const canSeeGrading = isAdmin() && Boolean(fireCfg.grading_geojson || fireCfg.grading_geojson_url);
   cardGrading?.classList.toggle('hidden', !canSeeGrading);
 
@@ -1353,7 +1623,6 @@ function getActiveFireOuterGeometry() {
   return extractPureGeometry(activeFireOuterGeojson);
 }
 
-// Découpe automatiquement une géométrie sur l'intérieur du périmètre brûlé actif
 function clipGeometryToActiveFireZone(targetGeojsonOrGeom) {
   const targetGeom = extractPureGeometry(targetGeojsonOrGeom);
   if (!targetGeom) return { geometry: null, clipped: false, hasFireLayer: false };
@@ -1417,7 +1686,9 @@ async function loadProjectQgisLayers(project = activeProject) {
 
   const canAdm = isAdmin() && !isNationalMasterView;
   const rawList = (!isNationalMasterView && Array.isArray(project?.qgis_layers)) ? project.qgis_layers : [];
-  const visibleConfigs = rawList.filter((cfg) => cfg && cfg.url && (!cfg.admin_only || isAdmin()));
+  const visibleConfigs = rawList.filter(
+    (cfg) => cfg && cfg.url && isAllowedExternalLayerUrl(cfg.url) && (!cfg.admin_only || isAdmin())
+  );
 
   addBtn?.classList.toggle('hidden', !canAdm);
   blockEl.classList.toggle('hidden', visibleConfigs.length === 0 && !canAdm);
@@ -1433,7 +1704,7 @@ async function loadProjectQgisLayers(project = activeProject) {
   listEl.innerHTML = '';
 
   for (const cfg of visibleConfigs) {
-    const layerId = String(cfg.id || `qgis_${ Math.random().toString(36).slice(2, 8) }`);
+    const layerId = String(cfg.id || `qgis_${Math.random().toString(36).slice(2, 8)}`).replace(/[^A-Za-z0-9_-]/g, '_');
     const initPct = Number.isFinite(Number(cfg.opacity_pct)) ? Number(cfg.opacity_pct) : 80;
     const initChecked = cfg.default_visible !== false;
     const color = cfg.color || '#8b5cf6';
@@ -1626,10 +1897,9 @@ function ensureQgisModalInjected() {
             class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
         </div>
 
-        <!-- Panneau GeoJSON -->
         <div id="qgis-panel-geojson" class="space-y-3">
           <div class="rounded-xl bg-sky-50 border border-sky-200 p-2.5 text-[11px] text-sky-950">
-            Exportez votre couche depuis QGIS au format <strong>GeoJSON</strong> en projection <strong><code>EPSG:4326 (WGS 84)</code></strong>.
+            Exportez votre couche depuis QGIS au format <strong>GeoJSON</strong> en projection <strong><code>EPSG:4326 (WGS 84)</code></strong> (max. 25 Mo).
           </div>
           <div>
             <label for="qgis-input-file" class="block font-bold text-slate-700 mb-1">Fichier .geojson à héberger sur Supabase Storage</label>
@@ -1638,7 +1908,7 @@ function ensureQgisModalInjected() {
           </div>
           <div class="grid grid-cols-3 gap-2.5">
             <div class="col-span-2">
-              <label for="qgis-input-geo-url" class="block font-bold text-slate-700 mb-1">Ou URL directe d'un GeoJSON existant</label>
+              <label for="qgis-input-geo-url" class="block font-bold text-slate-700 mb-1">Ou URL HTTPS directe d'un GeoJSON</label>
               <input id="qgis-input-geo-url" type="text" placeholder="https://... ou ./data/zonage.geojson"
                 class="w-full px-3 py-1.5 rounded-lg border border-slate-300 font-mono text-[11px] outline-none" />
             </div>
@@ -1650,7 +1920,6 @@ function ensureQgisModalInjected() {
           </div>
         </div>
 
-        <!-- Panneau Tuiles XYZ -->
         <div id="qgis-panel-xyz" class="hidden space-y-3">
           <div class="rounded-xl bg-amber-50 border border-amber-300 p-3 text-[11px] text-amber-950 space-y-1">
             <p class="font-extrabold flex items-center justify-between">
@@ -1658,7 +1927,7 @@ function ensureQgisModalInjected() {
               <button type="button" data-help-topic="qgis_import" class="underline font-bold text-amber-900">Voir le pas-à-pas GitHub ⓘ</button>
             </p>
             <p class="leading-snug">
-              Un dossier de tuiles XYZ contient des centaines ou milliers d'images <code>.png</code> : ne l'envoyez pas sur Supabase. Publiez-le gratuitement dans <code>./tiles/mon_dossier/</code> sur le dépôt GitHub via <strong>GitHub Desktop</strong>.
+              Publiez votre dossier de tuiles dans <code>./tiles/mon_dossier/</code> sur le dépôt GitHub via <strong>GitHub Desktop</strong>.
             </p>
           </div>
           <div>
@@ -1752,12 +2021,20 @@ function ensureQgisModalInjected() {
           showToast('Le modèle XYZ doit contenir {z}/{x}/{y} (ex : ./tiles/carte/{z}/{x}/{y}.png).', 'warning', 4500);
           return;
         }
+        if (!isAllowedExternalLayerUrl(finalUrl)) {
+          showToast("URL non autorisée : utilisez un chemin relatif (./tiles/...) ou une URL en https://.", 'error', 4500);
+          return;
+        }
       } else {
         const fileInput = document.getElementById('qgis-input-file');
         const file = fileInput?.files?.[0] || null;
         const directUrl = (document.getElementById('qgis-input-geo-url')?.value || '').trim();
 
         if (file) {
+          if (file.size > MAX_IMPORT_JSON_BYTES) {
+            showToast('Fichier GeoJSON trop volumineux (limite fixée à 25 Mo). Simplifiez la géométrie dans QGIS.', 'error', 5500);
+            return;
+          }
           const rawText = await file.text();
           const parsed = JSON.parse(rawText);
           if (!validateWgs84GeojsonSample(parsed)) {
@@ -1777,9 +2054,13 @@ function ensureQgisModalInjected() {
           finalUrl = pubData?.publicUrl || '';
           qgisGeojsonUrlCache.set(finalUrl, parsed);
         } else if (directUrl) {
+          if (!isAllowedExternalLayerUrl(directUrl)) {
+            showToast("URL GeoJSON non autorisée : seules les URL en https:// ou les chemins relatifs ./ sont acceptés.", 'error', 4500);
+            return;
+          }
           finalUrl = directUrl;
         } else {
-          showToast('Sélectionnez un fichier .geojson ou indiquez son URL.', 'warning');
+          showToast('Sélectionnez un fichier .geojson ou indiquez son URL HTTPS.', 'warning');
           return;
         }
       }
@@ -1826,7 +2107,13 @@ window.openAddQgisLayerModal = function openAddQgisLayerModal() {
 };
 
 // =========================================================================
-// 7. VISIBILITÉ DES COUCHES PAR THÈME (AGRI / FORÊT), RÔLE & PROFIL
+// CASDAR PROJECT — MODULE 02 (PARTIE 2 / 2) : SOUS-SECTIONS COUCHES & DRONE,
+// ENCART RAPIDE ZONES ROUGES, GEOAPI CODE POSTAL (INSEE EN COULISSES),
+// FLUX WFS IGN (CADASTRE, RPG, BD FORÊT V2), RECHERCHES & RÈGLE DE MESURE
+// =========================================================================
+
+// =========================================================================
+// 7. VISIBILITÉ DES COUCHES PAR THÈME (AGRI / FORÊT), SOUS-SECTIONS & PROFIL
 // =========================================================================
 function getProfilePrefsKey() {
   if (!currentUser?.id) return '';
@@ -1837,7 +2124,7 @@ function getProfilePrefsKey() {
 function setCadastreLayerActive(active) {
   if (!map || !mapLayers.cadastre) return;
   if (isAdherent() && currentUser?.id && localStorage.getItem(getProfilePrefsKey())) {
-    return; // Respecte le choix mémorisé par l'adhérent sur ce thème
+    return;
   }
   const toggleEl = document.getElementById('layer-toggle-cadastre');
   if (toggleEl) toggleEl.checked = Boolean(active);
@@ -1847,6 +2134,66 @@ function setCadastreLayerActive(active) {
     map.removeLayer(mapLayers.cadastre);
   }
 }
+
+function syncRedZonesQuickBoxUI() {
+  const pct = Math.round((Number(statusOpacities.interdiction) ?? STATUS_CONFIG.interdiction.defaultOpacity) * 100);
+  const quickSlider = document.getElementById('red-zones-fill-slider');
+  const quickVal = document.getElementById('red-zones-fill-val');
+  const statusSlider = document.querySelector('input[data-status-opacity="interdiction"]');
+  const statusVal = document.getElementById('opacity-val-interdiction');
+
+  if (quickSlider) quickSlider.value = String(pct);
+  if (quickVal) quickVal.textContent = `${pct}%`;
+  if (statusSlider) statusSlider.value = String(pct);
+  if (statusVal) statusVal.textContent = `${pct}%`;
+}
+
+function applyRedZonesFillOpacityLive(ratio) {
+  const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+  statusOpacities.interdiction = clamped;
+
+  interdictionLayerGroup?.eachLayer((geoLayer) => {
+    if (typeof geoLayer.setStyle === 'function') {
+      geoLayer.setStyle({ fillOpacity: clamped });
+    }
+    if (typeof geoLayer.eachLayer === 'function') {
+      geoLayer.eachLayer((child) => {
+        if (child._casdarBaseStyle) child._casdarBaseStyle.fillOpacity = clamped;
+      });
+    }
+  });
+}
+
+window.reactivateAllRedZones = function reactivateAllRedZones() {
+  if (!isAdmin()) return;
+
+  const defOp = STATUS_CONFIG.interdiction.defaultOpacity;
+  statusOpacities.interdiction = defOp;
+  familyLayersState.interdictionVisible = true;
+  familyLayersState.interdictionOpacity = 1.0;
+
+  const toggleInter = document.getElementById('layer-toggle-interdiction');
+  const sliderInter = document.getElementById('layer-opacity-interdiction');
+  const valInter = document.getElementById('layer-opacity-val-interdiction');
+
+  if (toggleInter) toggleInter.checked = true;
+  if (sliderInter) sliderInter.value = '100';
+  if (valInter) valInter.textContent = '100%';
+
+  if (interdictionLayerGroup && map && !map.hasLayer(interdictionLayerGroup)) {
+    map.addLayer(interdictionLayerGroup);
+  }
+
+  applyFamilyPanesOpacity();
+  applyRedZonesFillOpacityLive(defOp);
+  syncRedZonesQuickBoxUI();
+  saveCurrentProfilePreferences();
+
+  if (typeof renderParcelsOnMapAndList === 'function') {
+    renderParcelsOnMapAndList();
+  }
+  showToast(`Zones rouges réactivées (${Math.round(defOp * 100)} %).`, 'success', 2400);
+};
 
 function saveCurrentProfilePreferences() {
   if (isApplyingProfilePrefs || !currentUser?.id) return;
@@ -1864,10 +2211,17 @@ function saveCurrentProfilePreferences() {
     };
   });
 
+  const subsectionsOpen = {};
+  LAYER_SUBSECTION_IDS.forEach((secId) => {
+    const det = document.getElementById(secId);
+    if (det) subsectionsOpen[secId] = Boolean(det.open);
+  });
+
   const payload = {
     layers: layersSnap,
     familyLayers: { ...familyLayersState },
     statusOpacities: { ...statusOpacities },
+    subsectionsOpen,
     adminToolsCollapsed: Boolean(document.getElementById('admin-toolbar-body')?.classList.contains('hidden'))
   };
 
@@ -1898,11 +2252,29 @@ function applyRoleLayersAndProfilePreferences() {
       el.classList.toggle('hidden', visitor);
     });
 
-    // Couches Drone UAS & Statut rouge réservées aux Admin/Master (actives en Agri ET en Forêt)
+    // Sous-section 4 Drone (Carte UAS -> Recherche NOTAM -> NOTAM -> Zones statut rouge)
     const droneEnabled = activeProject?.ui_options?.drone_enabled !== false;
-    document.getElementById('layer-card-uas')?.classList.toggle('hidden', !(admin && droneEnabled));
+    const showDroneSection = Boolean(admin && droneEnabled && !isNationalMasterView);
+
+    document.getElementById('layers-sec-drone')?.classList.toggle('hidden', !showDroneSection);
+    document.getElementById('layer-card-uas')?.classList.toggle('hidden', !showDroneSection);
+    document.getElementById('layer-card-notam-search')?.classList.toggle('hidden', !showDroneSection);
+    document.getElementById('layer-card-notam')?.classList.toggle('hidden', !showDroneSection);
     document.getElementById('layer-card-interdiction')?.classList.toggle('hidden', !admin);
     document.querySelector('[data-status-row="interdiction"]')?.classList.toggle('hidden', !admin);
+    document.getElementById('red-zones-quick-box')?.classList.toggle('hidden', !showDroneSection);
+    document.getElementById('admin-notam-searches-box')?.classList.toggle('hidden', !showDroneSection);
+
+    // Restauration de l'état replié/déplié des 4 sous-sections (Parcelles / QGIS / IGN / Drone)
+    LAYER_SUBSECTION_IDS.forEach((secId) => {
+      const det = document.getElementById(secId);
+      if (!det) return;
+      if (!visitor && saved?.subsectionsOpen && typeof saved.subsectionsOpen[secId] === 'boolean') {
+        det.open = saved.subsectionsOpen[secId];
+      } else {
+        det.open = true;
+      }
+    });
 
     // En mode Public : uniquement Carte IGN v2 parmi les fonds et référentiels IGN
     ['layer-card-ortho', 'layer-card-osm', 'layer-card-rpg', 'layer-card-cadastre', 'layer-card-routes', 'layer-card-bdforet'].forEach((cardId) => {
@@ -1914,7 +2286,7 @@ function applyRoleLayersAndProfilePreferences() {
       document.getElementById('details-agri-extra-foret')?.classList.remove('hidden');
     }
 
-    // Application de chaque couche IGN, Périmètre & Incendie selon thème + rôle + préférences
+    // Application de chaque couche IGN, Périmètre, Incendie & Drone selon thème + rôle + préférences
     BASE_LAYER_PREF_DEFS.forEach((d) => {
       const layer = mapLayers[d.key];
       const t = document.getElementById(d.toggleId);
@@ -1934,8 +2306,11 @@ function applyRoleLayersAndProfilePreferences() {
       if (d.adminOnly && !admin) {
         vis = false;
       }
+      if (['uas', 'notamSearch', 'notam'].includes(d.key) && !showDroneSection) {
+        vis = false;
+      }
       if (visitor) {
-        if (['ortho', 'osm', 'rpg', 'bdforet', 'cadastre', 'routes', 'uas', 'fireGrading'].includes(d.key)) {
+        if (['ortho', 'osm', 'rpg', 'bdforet', 'cadastre', 'routes', 'uas', 'fireGrading', 'notamSearch', 'notam'].includes(d.key)) {
           vis = false;
         } else if (d.key === 'planign') {
           vis = true;
@@ -1963,6 +2338,8 @@ function applyRoleLayersAndProfilePreferences() {
         if (d.kind === 'couloir') setCouloirOpacity(pct / 100);
         else if (d.kind === 'fireOuter') setFireOuterOpacity(pct / 100);
         else if (d.kind === 'fireGrading') setFireGradingOpacity(pct / 100);
+        else if (d.kind === 'notamSearch') setNotamSearchLayerOpacity(pct / 100);
+        else if (d.kind === 'notam') setNotamResultsLayerOpacity(pct / 100);
         else if (typeof layer.setOpacity === 'function') layer.setOpacity(pct / 100);
       }
     });
@@ -2013,7 +2390,7 @@ function applyRoleLayersAndProfilePreferences() {
     syncFamControl('interdictionVisible', 'interdictionOpacity', 'layer-toggle-interdiction', 'layer-opacity-interdiction', 'layer-opacity-val-interdiction', interdictionLayerGroup, false);
     applyFamilyPanesOpacity();
 
-    // Opacités individuelles des 7 statuts
+    // Opacités individuelles des 7 statuts + encart rapide Zones rouges
     Object.keys(STATUS_CONFIG).forEach((k) => {
       const fallbackOp = STATUS_CONFIG[k].defaultOpacity;
       const nextOp = (!visitor && saved?.statusOpacities && Number.isFinite(Number(saved.statusOpacities[k])))
@@ -2027,7 +2404,8 @@ function applyRoleLayersAndProfilePreferences() {
       if (vl) vl.textContent = `${pct}%`;
     });
 
-    // État replié/déplié de la boîte Outils Équipe
+    syncRedZonesQuickBoxUI();
+
     if (admin && saved && typeof saved.adminToolsCollapsed === 'boolean') {
       const body = document.getElementById('admin-toolbar-body');
       const icon = document.getElementById('icon-toggle-admin-tools');
@@ -2051,6 +2429,7 @@ async function applyProjectToMap(project, options = {}) {
   window.clearGpsTargetMarker();
   searchHighlightLayerGroup?.clearLayers();
   selectionLayerGroup?.clearLayers();
+  window.casdarNotamResultsGroup?.clearLayers();
 
   const shouldFit = options.fitProject !== false && !options.gpsTarget;
   if (shouldFit) {
@@ -2060,6 +2439,7 @@ async function applyProjectToMap(project, options = {}) {
   if (isNationalMasterView) {
     couloirSavesCache = [];
     couloirAdminChoicesCache = [];
+    notamSearchLayerGroup?.clearLayers();
     populateCouloirGroupLayers(couloirLayerGroup);
     await loadProjectFireLayers(project);
     await loadProjectQgisLayers(project);
@@ -2067,10 +2447,10 @@ async function applyProjectToMap(project, options = {}) {
     if (shouldFit && Array.isArray(project.bounds)) {
       map.fitBounds(project.bounds, { padding: [20, 20], animate: true });
     }
+    syncMapZoomDependentClasses();
     return;
   }
 
-  // Chargement des couches Incendie & QGIS avant l'application des préférences de visibilité
   await Promise.all([
     loadProjectFireLayers(project),
     loadProjectQgisLayers(project)
@@ -2087,6 +2467,7 @@ async function applyProjectToMap(project, options = {}) {
   if (options.gpsTarget) {
     placeGpsTargetMarker(options.gpsTarget);
   }
+  syncMapZoomDependentClasses();
 }
 
 // =========================================================================
@@ -2119,11 +2500,38 @@ function bindLayerControls() {
         if (kind === 'couloir') setCouloirOpacity(pct / 100);
         else if (kind === 'fireOuter') setFireOuterOpacity(pct / 100);
         else if (kind === 'fireGrading') setFireGradingOpacity(pct / 100);
+        else if (kind === 'notamSearch') setNotamSearchLayerOpacity(pct / 100);
+        else if (kind === 'notam') setNotamResultsLayerOpacity(pct / 100);
         else if (layer && typeof layer.setOpacity === 'function') layer.setOpacity(pct / 100);
         saveCurrentProfilePreferences();
       });
     }
   });
+
+  // Sauvegarde de l'ouverture/fermeture des 4 sous-sections de couches
+  LAYER_SUBSECTION_IDS.forEach((secId) => {
+    const det = document.getElementById(secId);
+    if (det && !det._casdarToggleBound) {
+      det._casdarToggleBound = true;
+      det.addEventListener('toggle', () => saveCurrentProfilePreferences());
+    }
+  });
+
+  // Bouton « Effacer » de la couche NOTAM (cercles de résultats SOFIA / Autorouter)
+  const btnClearNotam = document.getElementById('btn-layer-clear-notam');
+  if (btnClearNotam && !btnClearNotam._casdarBound) {
+    btnClearNotam._casdarBound = true;
+    btnClearNotam.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof window.clearNotamMapCircles === 'function') {
+        window.clearNotamMapCircles();
+      } else {
+        window.casdarNotamResultsGroup?.clearLayers();
+      }
+      showToast('Cercles de résultats NOTAM effacés de la carte.', 'info', 2200);
+    });
+  }
 
   const vectorFamilyDefs = [
     { visKey: 'adhesionVisible', opKey: 'adhesionOpacity', groupGetter: () => adhesionLayerGroup, toggleId: 'layer-toggle-fam-adhesion', sliderId: 'layer-opacity-fam-adhesion', valId: 'layer-opacity-val-fam-adhesion' },
@@ -2166,7 +2574,15 @@ function bindLayerControls() {
     }
   });
 
-  document.getElementById('btn-add-qgis-layer')?.addEventListener('click', () => window.openAddQgisLayerModal());
+  const btnAddQgis = document.getElementById('btn-add-qgis-layer');
+  if (btnAddQgis && !btnAddQgis._casdarBound) {
+    btnAddQgis._casdarBound = true;
+    btnAddQgis.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      window.openAddQgisLayerModal();
+    });
+  }
 }
 
 function bindQuickZooms() {
@@ -2193,6 +2609,10 @@ function bindQuickZooms() {
 
 function handleGlobalMapClick(e) {
   if (!e || !e.latlng) return;
+  if (window.casdarNotamPickActive && typeof window.handleNotamGpsMapClick === 'function') {
+    window.handleNotamGpsMapClick(e);
+    return;
+  }
   if (measureMode !== null) {
     handleMeasureMapClick(e);
     return;
@@ -2211,8 +2631,6 @@ function handleGlobalMapClick(e) {
   }
   if (typeof handleToolsMapClick === 'function') {
     handleToolsMapClick(e);
-  } else if (typeof handlePart3MapClick === 'function') {
-    handlePart3MapClick(e);
   }
 }
 
@@ -2223,8 +2641,6 @@ function handleGlobalMapMouseMove(e) {
   }
   if (typeof handleToolsMapMouseMove === 'function') {
     handleToolsMapMouseMove(e);
-  } else if (typeof handlePart3MapMouseMove === 'function') {
-    handlePart3MapMouseMove(e);
   }
 }
 
@@ -2236,13 +2652,12 @@ function handleGlobalMapDblClick(e) {
   }
   if (typeof handleToolsMapDblClick === 'function') {
     handleToolsMapDblClick(e);
-  } else if (typeof handlePart3MapDblClick === 'function') {
-    handlePart3MapDblClick(e);
   }
 }
 
 // =========================================================================
-// 9. SERVICES GEOAPI COMMUNES & FLUX WFS IGN (CADASTRE, RPG, BD FORÊT V2)
+// 9. SERVICES GEOAPI COMMUNES (CODE POSTAL AFFICHÉ, INSEE EN COULISSES)
+//    & FLUX WFS IGN (CADASTRE, RPG, BD FORÊT V2)
 // =========================================================================
 function getActiveProjectDepartmentCodes() {
   const depts = new Set();
@@ -2260,35 +2675,46 @@ async function searchCommunesGeoApi(rawInput) {
   const q = String(rawInput || '').trim();
   if (q.length < 2) return [];
 
-  const matchParen = q.match(/\b(\d{2}[0-9AB]\d{2})\b/i);
-  const queryClean = matchParen ? matchParen[1] : q;
+  const parenMatch = q.match(/\(\s*(\d{2}[0-9AB]\d{2})\s*\)/i);
+  const parenCode = parenMatch ? parenMatch[1].toUpperCase() : '';
+  const textWithoutParens = q.replace(/\([^)]*\)/g, '').trim();
 
   const results = [];
   const seen = new Set();
   const pushUnique = (item) => {
     if (item && item.code && !seen.has(item.code)) {
       seen.add(item.code);
+      rememberCommunePostalCode(item.code, item.codesPostaux);
       results.push(item);
     }
   };
 
   try {
-    if (/^\d{5}$/.test(queryClean)) {
-      const [byCpResp, byInseeResp] = await Promise.allSettled([
-        fetch(`https://geo.api.gouv.fr/communes?codePostal=${encodeURIComponent(queryClean)}&fields=nom,code,codesPostaux,codeDepartement,centre&limit=12`),
-        fetch(`https://geo.api.gouv.fr/communes/${encodeURIComponent(queryClean)}?fields=nom,code,codesPostaux,codeDepartement,centre`)
-      ]);
-      if (byInseeResp.status === 'fulfilled' && byInseeResp.value.ok) {
-        pushUnique(await byInseeResp.value.json());
+    // Recherche purement par Code Postal (prioritaire) ou code INSEE à 5 caractères
+    if (!textWithoutParens || /^\d{2}[0-9AB]\d{2}$/i.test(q)) {
+      const codeQuery = (parenCode || q).toUpperCase();
+      const queries = [];
+      if (/^\d{5}$/.test(codeQuery)) {
+        queries.push(
+          fetch(`https://geo.api.gouv.fr/communes?codePostal=${encodeURIComponent(codeQuery)}&fields=nom,code,codesPostaux,codeDepartement,centre&limit=15`)
+        );
       }
-      if (byCpResp.status === 'fulfilled' && byCpResp.value.ok) {
-        const arr = await byCpResp.value.json();
-        if (Array.isArray(arr)) arr.forEach(pushUnique);
+      queries.push(
+        fetch(`https://geo.api.gouv.fr/communes/${encodeURIComponent(codeQuery)}?fields=nom,code,codesPostaux,codeDepartement,centre`)
+      );
+
+      const settled = await Promise.allSettled(queries);
+      for (const res of settled) {
+        if (res.status === 'fulfilled' && res.value.ok) {
+          const payload = await res.value.json();
+          if (Array.isArray(payload)) payload.forEach(pushUnique);
+          else pushUnique(payload);
+        }
       }
     } else {
-      const cleanName = q.replace(/\([^)]*\)/g, '').trim();
+      // Recherche par nom de commune (avec éventuel code postal entre parenthèses, ex: "Saumos (33680)")
       const resp = await fetch(
-        `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(cleanName)}&fields=nom,code,codesPostaux,codeDepartement,centre&boost=population&limit=12`
+        `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(textWithoutParens)}&fields=nom,code,codesPostaux,codeDepartement,centre&boost=population&limit=15`
       );
       if (resp.ok) {
         const arr = await resp.json();
@@ -2300,42 +2726,56 @@ async function searchCommunesGeoApi(rawInput) {
   }
 
   const boostDepts = getActiveProjectDepartmentCodes();
-  if (boostDepts.size > 0) {
-    results.sort((a, b) => {
+  results.sort((a, b) => {
+    if (parenCode) {
+      const aExact = (a.code === parenCode || (Array.isArray(a.codesPostaux) && a.codesPostaux.includes(parenCode))) ? 1 : 0;
+      const bExact = (b.code === parenCode || (Array.isArray(b.codesPostaux) && b.codesPostaux.includes(parenCode))) ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+    }
+    if (boostDepts.size > 0) {
       const aMatch = boostDepts.has(String(a.codeDepartement || '')) ? 1 : 0;
       const bMatch = boostDepts.has(String(b.codeDepartement || '')) ? 1 : 0;
-      return bMatch - aMatch;
-    });
-  }
+      if (aMatch !== bMatch) return bMatch - aMatch;
+    }
+    return 0;
+  });
 
   return results;
 }
 
 async function resolveCommuneInsee(communeText, hiddenInseeVal = '') {
-  const explicitInsee = String(hiddenInseeVal || '').trim();
-  if (/^\d{2}[0-9AB]\d{2}$/i.test(explicitInsee)) {
-    const cleanLabel = String(communeText || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
-    return { code: explicitInsee.toUpperCase(), nom: cleanLabel || explicitInsee };
-  }
-
-  const inlineMatch = String(communeText || '').match(/\b(\d{2}[0-9AB]\d{2})\b/i);
-  if (inlineMatch) {
-    const candidate = inlineMatch[1].toUpperCase();
-    const found = await searchCommunesGeoApi(candidate);
-    if (found.length > 0) return { code: found[0].code, nom: found[0].nom };
+  const explicitInsee = String(hiddenInseeVal || '').trim().toUpperCase();
+  if (/^\d{2}[0-9AB]\d{2}$/.test(explicitInsee)) {
+    const cleanLabel = stripTrailingCodeInParens(communeText);
+    const cp = getCachedPostalCode(explicitInsee) || await resolvePostalCodeByInsee(explicitInsee);
+    return {
+      code: explicitInsee,
+      nom: cleanLabel || explicitInsee,
+      cp
+    };
   }
 
   const list = await searchCommunesGeoApi(communeText);
-  if (list.length > 0) return { code: list[0].code, nom: list[0].nom };
+  if (list.length > 0) {
+    const best = list[0];
+    const cp = extractPrimaryPostalCode(best, best.code);
+    return {
+      code: best.code,
+      nom: best.nom,
+      cp
+    };
+  }
   return null;
 }
 
 async function fetchCommuneContourByInsee(codeInsee) {
-  const code = String(codeInsee || '').trim();
+  const code = String(codeInsee || '').trim().toUpperCase();
   if (!code) return null;
-  const resp = await fetch(`https://geo.api.gouv.fr/communes/${encodeURIComponent(code)}?fields=nom,code,contour,centre`);
+  const resp = await fetch(`https://geo.api.gouv.fr/communes/${encodeURIComponent(code)}?fields=nom,code,codesPostaux,contour,centre`);
   if (!resp.ok) throw new Error(`Contour communal introuvable (${code})`);
-  return resp.json();
+  const data = await resp.json();
+  if (data?.code) rememberCommunePostalCode(data.code, data.codesPostaux);
+  return data;
 }
 
 async function buildCommunesEnvelopeGeojson(inseeCodes = []) {
@@ -2380,7 +2820,10 @@ async function fetchCadastreParcelAtPoint(lat, lng) {
   const feat = features[0];
   const props = feat.properties || {};
   const nomCom = props.nom_com || '';
-  const codeInsee = props.code_insee || '';
+  const codeInsee = String(props.code_insee || '').trim().toUpperCase();
+  const codePostal = codeInsee
+    ? (getCachedPostalCode(codeInsee) || await resolvePostalCodeByInsee(codeInsee))
+    : '';
   const sec = formatCadastreSection(props.section || '');
   const num = formatCadastreNumero(props.numero || '');
   const cadKey = `cad_${codeInsee}_${props.com_abs || '000'}_${sec}_${num}`;
@@ -2388,16 +2831,19 @@ async function fetchCadastreParcelAtPoint(lat, lng) {
     ? Math.round((Number(props.contenance) / 10000) * 100) / 100
     : computeGeojsonAreaHa(feat);
 
+  const fallbackComLabel = nomCom || codePostal || codeInsee;
+
   feat.properties = {
     ...props,
     sourceType: 'cadastre',
     nom_com: nomCom,
     code_insee: codeInsee,
+    code_postal: codePostal,
     section: sec,
     numero: num,
     cadKey,
-    refLabel: `${nomCom || codeInsee} ${sec} ${num}`.trim(),
-    shortChip: `${nomCom || codeInsee} ${sec} ${num}`.trim(),
+    refLabel: `${fallbackComLabel} ${sec} ${num}`.trim(),
+    shortChip: `${fallbackComLabel} ${sec} ${num}`.trim(),
     surfaceHa
   };
   return feat;
@@ -2630,7 +3076,6 @@ async function fetchBdForetAtPoint(lat, lng) {
   };
 }
 
-// Analyse surfacique BD Forêt® v2 sur une géométrie (essence majoritaire + union de la partie boisée pour découpe cadastrale)
 async function fetchBdForetForGeometry(geojsonOrGeom) {
   const pure = extractPureGeometry(geojsonOrGeom);
   if (!pure || typeof turf === 'undefined') return null;
@@ -2693,7 +3138,6 @@ async function fetchBdForetForGeometry(geojsonOrGeom) {
   return null;
 }
 
-// Détection unifiée intelligente selon le thème actif (Forêt -> BD Forêt v2 puis RPG | Agriculture -> RPG puis BD Forêt v2)
 async function detectIgnThemeCultureOrForest(geojsonOrGeom) {
   if (isForetTheme()) {
     const foretRes = await fetchBdForetForGeometry(geojsonOrGeom);
@@ -2719,7 +3163,7 @@ async function detectIgnThemeCultureOrForest(geojsonOrGeom) {
 }
 
 // =========================================================================
-// 10. RECHERCHE ADRESSE POSTALE (BAN) & RECHERCHE CADASTRALE
+// 10. RECHERCHE ADRESSE POSTALE (BAN) & RECHERCHE CADASTRALE (SANS ONCLICK)
 // =========================================================================
 async function searchPostalAddress(query) {
   const q = (query || '').trim();
@@ -2741,6 +3185,13 @@ async function searchPostalAddress(query) {
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const json = await resp.json();
     const features = Array.isArray(json.features) ? json.features : [];
+
+    features.forEach((f) => {
+      const p = f?.properties;
+      if (p?.citycode && p?.postcode) {
+        rememberCommunePostalCode(p.citycode, p.postcode);
+      }
+    });
 
     const boostDepts = getActiveProjectDepartmentCodes();
     if (boostDepts.size > 0) {
@@ -2799,7 +3250,11 @@ async function searchPostalAddress(query) {
 
 function selectAddressResult(feature) {
   if (!map || !feature?.geometry) return;
-  const [lng, lat] = feature.geometry.coordinates;
+  const [rawLng, rawLat] = feature.geometry.coordinates;
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
   const props = feature.properties || {};
   const resultsList = document.getElementById('address-search-results');
   const input = document.getElementById('address-search-input');
@@ -2823,10 +3278,10 @@ function selectAddressResult(feature) {
   const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`;
   const inspectLabel = isForetTheme() ? 'Inspecter Forêt' : 'Inspecter RPG';
   const inspectBtnHtml = isAdmin()
-    ? `<button type="button" onclick="window.handleInspectRpgClick && window.handleInspectRpgClick({ lat: ${lat}, lng: ${lng} })"
-         class="flex-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold transition">
-         <i class="fa-solid ${isForetTheme() ? 'fa-tree' : 'fa-wheat-awn'} mr-1"></i>${escapeHtml(inspectLabel)}
-       </button>`
+    ? `<button type="button" data-map-action="inspect-point" data-lat="${lat.toFixed(6)}" data-lng="${lng.toFixed(6)}"
+        class="flex-1 px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold transition">
+        <i class="fa-solid ${isForetTheme() ? 'fa-tree' : 'fa-wheat-awn'} mr-1"></i>${escapeHtml(inspectLabel)}
+      </button>`
     : '';
 
   const popupHtml = buildDraggablePopupHtml(
@@ -2839,14 +3294,14 @@ function selectAddressResult(feature) {
             <p class="text-[11px] text-slate-500">${escapeHtml(props.postcode || '')} ${escapeHtml(props.city || '')}</p>
           </div>
           <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer"
-             title="Ouvrir dans Google Maps" class="btn-gmaps-target px-2 py-1 shrink-0">
+            title="Ouvrir dans Google Maps" class="btn-gmaps-target px-2 py-1 shrink-0">
             <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
           </a>
         </div>
         <p class="font-mono text-[10px] text-slate-500">GPS : ${lat.toFixed(5)}, ${lng.toFixed(5)}</p>
         <div class="flex items-center gap-1.5 pt-1">
           ${inspectBtnHtml}
-          <button type="button" onclick="clearSearchHighlight()"
+          <button type="button" data-map-action="clear-search-highlight"
             class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[11px] font-semibold transition">
             Effacer
           </button>
@@ -2902,7 +3357,7 @@ function initAddressSearch() {
   });
 }
 
-// --- Recherche Cadastrale ---
+// --- Recherche Cadastrale (affichage Code Postal, INSEE conservé dans #cad-search-insee) ---
 function setCadSearchFeedback(msg, isError = true) {
   const fb = document.getElementById('cad-search-feedback');
   if (!fb) return;
@@ -2934,7 +3389,7 @@ async function handleCadastreSearchSubmit(e) {
   const numeroFormatted = formatCadastreNumero(numeroInput?.value || '');
 
   if (!communeRaw) {
-    setCadSearchFeedback('Veuillez indiquer une commune, un code postal ou un code INSEE.');
+    setCadSearchFeedback('Veuillez indiquer une commune ou un code postal.');
     return;
   }
   if (!sectionFormatted || !numeroFormatted) {
@@ -2954,10 +3409,11 @@ async function handleCadastreSearchSubmit(e) {
       return;
     }
 
+    const cp = resolved.cp || getCachedPostalCode(resolved.code) || await resolvePostalCodeByInsee(resolved.code);
+    const displayCommuneCp = formatCommuneWithCp(resolved.nom, cp, resolved.code);
+
     if (inseeInput) inseeInput.value = resolved.code;
-    if (communeInput && !communeInput.value.includes(resolved.code)) {
-      communeInput.value = `${resolved.nom} (${resolved.code})`;
-    }
+    if (communeInput) communeInput.value = displayCommuneCp;
 
     const apiUrl =
       `https://apicarto.ign.fr/api/cadastre/parcelle?code_insee=${encodeURIComponent(resolved.code)}` +
@@ -2969,17 +3425,17 @@ async function handleCadastreSearchSubmit(e) {
     const features = Array.isArray(fc?.features) ? fc.features : [];
 
     if (features.length === 0) {
-      setCadSearchFeedback(`Aucune parcelle ${sectionFormatted} ${numeroFormatted} trouvée sur ${resolved.nom} (${resolved.code}).`);
+      setCadSearchFeedback(`Aucune parcelle ${sectionFormatted} ${numeroFormatted} trouvée sur ${displayCommuneCp}.`);
       return;
     }
 
     const feature = features[0];
     const props = feature.properties || {};
-    const nomCom = props.nom_com || resolved.nom || resolved.code;
-    const codeInsee = props.code_insee || resolved.code;
+    const nomCom = props.nom_com || resolved.nom || displayCommuneCp;
+    const codeInsee = String(props.code_insee || resolved.code).toUpperCase();
     const sec = formatCadastreSection(props.section || sectionFormatted);
     const num = formatCadastreNumero(props.numero || numeroFormatted);
-    const cadKey = `cad_${codeInsee}_${props.com_abs || '000'}_${sec}_${num}`;
+    const cadKey = sanitizeSafeParcelId(`cad_${codeInsee}_${props.com_abs || '000'}_${sec}_${num}`, 'cad');
     const surfaceHa = props.contenance
       ? Math.round((Number(props.contenance) / 10000) * 100) / 100
       : computeGeojsonAreaHa(feature);
@@ -2989,6 +3445,7 @@ async function handleCadastreSearchSubmit(e) {
       sourceType: 'cadastre',
       nom_com: nomCom,
       code_insee: codeInsee,
+      code_postal: cp,
       section: sec,
       numero: num,
       cadKey,
@@ -3016,11 +3473,12 @@ async function handleCadastreSearchSubmit(e) {
 
     const center = getGeometryCenterLatLng(feature) || bounds.getCenter();
     const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${center.lat.toFixed(6)},${center.lng.toFixed(6)}`;
+    const headerCommuneDisplay = formatCommuneWithCp(nomCom, cp, codeInsee);
 
     let actionBtnHtml = '';
     if (isAdherent() && canDeclareOnActiveProject()) {
       actionBtnHtml = `
-        <button type="button" onclick="selectSearchedCadastreParcel('${escapeHtml(cadKey)}')"
+        <button type="button" data-map-action="select-searched-cadastre" data-cad-key="${escapeHtml(cadKey)}"
           class="btn-popup-adh-declare w-full px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
           <i class="fa-solid fa-plus"></i>
           <span>Ajouter à ma demande d'adhésion</span>
@@ -3030,11 +3488,11 @@ async function handleCadastreSearchSubmit(e) {
       const readLabel = isForetTheme() ? 'Lire Forêt' : 'Lire RPG';
       actionBtnHtml = `
         <div class="grid grid-cols-2 gap-1.5">
-          <button type="button" onclick="selectSearchedCadastreParcel('${escapeHtml(cadKey)}')"
+          <button type="button" data-map-action="select-searched-cadastre" data-cad-key="${escapeHtml(cadKey)}"
             class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold transition">
             <i class="fa-solid fa-plus mr-1"></i>Sélectionner
           </button>
-          <button type="button" onclick="inspectRpgForSearchedCadastre('${escapeHtml(cadKey)}')"
+          <button type="button" data-map-action="inspect-searched-cadastre" data-cad-key="${escapeHtml(cadKey)}"
             class="px-2.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold transition">
             <i class="fa-solid ${isForetTheme() ? 'fa-tree' : 'fa-wheat-awn'} mr-1"></i>${escapeHtml(readLabel)}
           </button>
@@ -3042,7 +3500,7 @@ async function handleCadastreSearchSubmit(e) {
       `;
     } else if (isVisitor() && canDeclareOnActiveProject()) {
       actionBtnHtml = `
-        <button type="button" onclick="window.openAuthModal && window.openAuthModal('adherent', 'login')"
+        <button type="button" data-map-action="open-auth-adherent"
           class="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition">
           Se connecter (Adhérent) pour déclarer
         </button>
@@ -3054,7 +3512,7 @@ async function handleCadastreSearchSubmit(e) {
       `
         <div class="p-3 space-y-2.5 text-xs text-slate-700">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-bold text-slate-900">${escapeHtml(nomCom)} (${escapeHtml(codeInsee)})</span>
+            <span class="font-bold text-slate-900">${escapeHtml(headerCommuneDisplay)}</span>
             <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-extrabold">${formatHa(surfaceHa)}</span>
           </div>
           <div class="flex items-center justify-between gap-2">
@@ -3062,7 +3520,7 @@ async function handleCadastreSearchSubmit(e) {
               Section ${escapeHtml(sec)} · N° ${escapeHtml(num)}
             </p>
             <a href="${escapeHtml(gmapsUrl)}" target="_blank" rel="noopener noreferrer"
-               title="Ouvrir dans Google Maps" class="btn-gmaps-target px-2 py-1 shrink-0">
+              title="Ouvrir dans Google Maps" class="btn-gmaps-target px-2 py-1 shrink-0">
               <i class="fa-solid fa-location-crosshairs text-sky-600"></i>
               <span>Maps</span>
             </a>
@@ -3094,13 +3552,10 @@ window.selectSearchedCadastreParcel = function selectSearchedCadastreParcel(cadK
       window.setAdherentDeclarationMode(true);
     }
     if (typeof setAdherentPickMode === 'function') setAdherentPickMode('cadastre');
-    if (typeof toggleAdherentCadastreFeature === 'function') {
-      const prepared = typeof prepareAdherentForestCadastreFeature === 'function' && isForetTheme()
-        ? null
-        : feature;
-      if (prepared) toggleAdherentCadastreFeature(prepared, true);
-      else if (typeof handleAdherentSearchedCadastrePick === 'function') handleAdherentSearchedCadastrePick(feature);
-      else toggleAdherentCadastreFeature(feature, true);
+    if (typeof handleAdherentSearchedCadastrePick === 'function') {
+      handleAdherentSearchedCadastrePick(feature);
+    } else if (typeof toggleAdherentCadastreFeature === 'function') {
+      toggleAdherentCadastreFeature(feature, true);
     }
     return;
   }
@@ -3149,17 +3604,18 @@ function initCadastreSearch() {
 
         suggestionsEl.innerHTML = '';
         communes.forEach((c) => {
-          const cp = Array.isArray(c.codesPostaux) && c.codesPostaux.length > 0 ? c.codesPostaux[0] : '';
+          const cp = extractPrimaryPostalCode(c, c.code);
           const li = document.createElement('li');
           li.className = 'px-2.5 py-1.5 hover:bg-sky-50 cursor-pointer flex items-center justify-between gap-2';
           li.innerHTML = `
             <span class="font-semibold text-slate-800 truncate">${escapeHtml(c.nom)}</span>
-            <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp)} · INSEE ${escapeHtml(c.code)}</span>
+            <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp || '—')}</span>
           `;
           li.addEventListener('click', () => {
-            communeInput.value = `${c.nom} (${c.code})`;
+            communeInput.value = formatCommuneWithCp(c.nom, cp, c.code);
             if (inseeInput) inseeInput.value = c.code;
             suggestionsEl.classList.add('hidden');
+            document.getElementById('cad-search-section')?.focus();
           });
           suggestionsEl.appendChild(li);
         });
@@ -3225,7 +3681,7 @@ function setMeasureMode(mode) {
     if (readout && (!measureLayerGroup || measureLayerGroup.getLayers().length === 0)) {
       readout.classList.add('hidden');
     }
-    if (mapContainer && !currentTool) mapContainer.style.cursor = '';
+    if (mapContainer && !currentTool && !window.casdarNotamPickActive) mapContainer.style.cursor = '';
   }
 
   syncInteractivePanesPointerEvents();
@@ -3426,7 +3882,7 @@ function initMeasureTool() {
 }
 
 // =========================================================================
-// 12. CONTRÔLES INTERACTIFS DU COULOIR / PÉRIMÈTRE & INITIALISATION MODULE 02
+// 12. CONTRÔLES INTERACTIFS DU COULOIR, ZONES ROUGES & INITIALISATION 02
 // =========================================================================
 function initCouloirInteractiveBindings() {
   document.getElementById('couloir-radius-slider')?.addEventListener('input', (ev) => {
@@ -3496,10 +3952,10 @@ function initCouloirInteractiveBindings() {
       }
       couloirComSug.innerHTML = '';
       list.slice(0, 8).forEach((c) => {
-        const cp = Array.isArray(c.codesPostaux) && c.codesPostaux[0] ? c.codesPostaux[0] : c.code;
+        const cp = extractPrimaryPostalCode(c, c.code);
         const li = document.createElement('li');
         li.className = 'px-2.5 py-1.5 hover:bg-slate-800 cursor-pointer flex items-center justify-between text-slate-200';
-        li.innerHTML = `<span class="font-semibold truncate">${escapeHtml(c.nom)}</span><span class="text-[10px] font-mono text-amber-300 ml-2">${escapeHtml(cp)}</span>`;
+        li.innerHTML = `<span class="font-semibold truncate">${escapeHtml(c.nom)}</span><span class="text-[10px] font-mono text-amber-300 ml-2">${escapeHtml(cp || '—')}</span>`;
         li.addEventListener('click', () => addCommuneObjToCouloir(c));
         couloirComSug.appendChild(li);
       });
@@ -3587,6 +4043,7 @@ function initStatusOpacityControls() {
       statusOpacities[key] = pct / 100;
       const labelEl = document.getElementById(`opacity-val-${key}`);
       if (labelEl) labelEl.textContent = `${pct}%`;
+      if (key === 'interdiction') syncRedZonesQuickBoxUI();
       saveCurrentProfilePreferences();
       if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
     });
@@ -3604,9 +4061,28 @@ function initStatusOpacityControls() {
         if (sl) sl.value = String(pct);
         if (vl) vl.textContent = `${pct}%`;
       });
+      syncRedZonesQuickBoxUI();
       saveCurrentProfilePreferences();
       if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
     });
+  }
+
+  // Encart rapide gauche : curseur d'intensité surface des zones rouges + bouton Réactiver 1 clic
+  const redSlider = document.getElementById('red-zones-fill-slider');
+  if (redSlider && !redSlider._casdarBound) {
+    redSlider._casdarBound = true;
+    redSlider.addEventListener('input', () => {
+      const pct = Math.max(0, Math.min(100, parseInt(redSlider.value, 10) || 0));
+      applyRedZonesFillOpacityLive(pct / 100);
+      syncRedZonesQuickBoxUI();
+      saveCurrentProfilePreferences();
+    });
+  }
+
+  const btnReactivateRed = document.getElementById('btn-red-zones-reactivate');
+  if (btnReactivateRed && !btnReactivateRed._casdarBound) {
+    btnReactivateRed._casdarBound = true;
+    btnReactivateRed.addEventListener('click', () => window.reactivateAllRedZones());
   }
 }
 
