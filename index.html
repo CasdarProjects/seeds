@@ -37,7 +37,7 @@
 <body data-theme="agriculture" data-role="visitor" data-project-etat="ouvert" data-can-admin="false" class="h-screen w-screen flex flex-col bg-slate-900 text-slate-900 select-none">
 
   <!-- ===================================================================== -->
-  <!-- 1. BARRE SUPÉRIEURE (CASDAR PROJECT + PROJET ACTIF + OUTILS SESSION)  -->
+  <!-- 1. BARRE SUPÉRIEURE (CASDAR PROJECT + PROJET ACTIF + OUTILS SESSION) -->
   <!-- ===================================================================== -->
   <header id="topbar" class="h-14 bg-slate-900 border-b border-slate-800 text-white px-3 lg:px-4 flex items-center justify-between gap-2 shrink-0 z-[1200]">
     <div class="flex items-center gap-2.5 min-w-0">
@@ -143,7 +143,7 @@
   </header>
 
   <!-- ===================================================================== -->
-  <!-- 2. CONTENEUR PRINCIPAL (TIROIR LATÉRAL + ZONE CARTE)                  -->
+  <!-- 2. CONTENEUR PRINCIPAL (TIROIR LATÉRAL + ZONE CARTE) -->
   <!-- ===================================================================== -->
   <div class="flex-1 flex min-h-0 relative overflow-hidden">
     <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px] z-[1090] hidden lg:hidden"></div>
@@ -288,7 +288,7 @@
           </div>
         </section>
 
-        <!-- BARRE D'OUTILS ÉQUIPE (ADMIN / MASTER) — REPLIABLE -->
+        <!-- BARRE D'OUTILS ÉQUIPE (ADMIN / MASTER) — FERMÉE PAR DÉFAUT -->
         <section id="admin-toolbar" class="hidden p-3 bg-white space-y-2.5">
           <div id="admin-toolbar-header" class="flex items-center justify-between cursor-pointer select-none">
             <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
@@ -298,12 +298,12 @@
             <div class="flex items-center gap-1.5">
               <span id="admin-active-tool-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Navigation</span>
               <button id="btn-toggle-admin-tools" type="button" title="Réduire / développer les outils Équipe" class="w-6 h-6 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 flex items-center justify-center transition">
-                <i id="icon-toggle-admin-tools" class="fa-solid fa-chevron-up text-[10px] transition-transform"></i>
+                <i id="icon-toggle-admin-tools" class="fa-solid fa-chevron-up text-[10px] transition-transform" style="transform: rotate(180deg);"></i>
               </button>
             </div>
           </div>
 
-          <div id="admin-toolbar-body" class="space-y-2.5">
+          <div id="admin-toolbar-body" class="hidden space-y-2.5">
             <div class="grid grid-cols-2 gap-1.5">
               <button id="btn-tool-cadastre" type="button" data-admin-tool="cadastre" class="admin-tool-btn px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-sky-300 text-slate-800 text-xs font-semibold flex items-center gap-2 transition">
                 <i class="fa-solid fa-vector-square text-sky-600"></i>
@@ -350,8 +350,8 @@
                 <button id="btn-info-fire-assistant" type="button" data-help-topic="copernicus_fire" title="Comment récupérer gratuitement les données d'un feu sans logiciel tiers" class="info-help-btn w-7 h-7 text-xs">i</button>
               </div>
 
-              <!-- Point GPS de Recherche NOTAM Drone -->
-              <button id="btn-tool-notam-gps" type="button" title="Créer un point GPS de recherche NOTAM (5 / 10 / 20 km) enregistré sur ce projet" class="col-span-2 px-2.5 py-2 rounded-lg border border-cyan-300 bg-cyan-50 hover:bg-cyan-600 text-cyan-950 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
+              <!-- Point GPS de Recherche NOTAM Drone (Rose Magenta #db2777) -->
+              <button id="btn-tool-notam-gps" type="button" title="Créer un point GPS de recherche NOTAM (5 / 10 / 20 km) enregistré sur ce projet" class="col-span-2 px-2.5 py-2 rounded-lg border border-pink-300 bg-pink-50 hover:bg-pink-600 text-pink-950 hover:text-white text-xs font-bold flex items-center justify-center gap-2 transition">
                 <i class="fa-solid fa-tower-broadcast"></i>
                 <span>Recherche NOTAM Drone (clic GPS)</span>
               </button>
@@ -553,7 +553,7 @@
           </div>
         </details>
 
-        <!-- ACCORDÉON : FONDS DE CARTE & COUCHES (4 SOUS-SECTIONS REPLIABLES : PARCELLES / QGIS / IGN / DRONE) -->
+        <!-- ACCORDÉON : FONDS DE CARTE & COUCHES (4 SOUS-SECTIONS FERMÉES PAR DÉFAUT) -->
         <details id="acc-layers" class="bg-white group">
           <summary class="px-3.5 py-2.5 cursor-pointer flex items-center justify-between hover:bg-slate-50 transition">
             <div class="flex items-center gap-2">
@@ -565,8 +565,8 @@
 
           <div id="layers-controls-container" class="px-3 pb-3 pt-2 space-y-2 border-t border-slate-100 text-xs">
 
-            <!-- SOUS-SECTION 1 : PARCELLES & PÉRIMÈTRES -->
-            <details id="layers-sec-parcelles" open class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <!-- SOUS-SECTION 1 : PARCELLES & PÉRIMÈTRES (FERMÉE PAR DÉFAUT) -->
+            <details id="layers-sec-parcelles" class="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <summary class="px-2.5 py-2 bg-slate-100/80 hover:bg-slate-100 cursor-pointer flex items-center justify-between select-none">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                   <i class="fa-solid fa-draw-polygon text-emerald-600 text-[10px]"></i>
@@ -648,8 +648,8 @@
               </div>
             </details>
 
-            <!-- SOUS-SECTION 2 : QGIS (GEOJSON & TUILES XYZ) -->
-            <details id="qgis-layers-block" open class="hidden rounded-xl border border-indigo-200 bg-white overflow-hidden">
+            <!-- SOUS-SECTION 2 : QGIS (GEOJSON & TUILES XYZ — FERMÉE PAR DÉFAUT) -->
+            <details id="qgis-layers-block" class="hidden rounded-xl border border-indigo-200 bg-white overflow-hidden">
               <summary class="px-2.5 py-2 bg-indigo-50/70 hover:bg-indigo-50 cursor-pointer flex items-center justify-between gap-1.5 select-none">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
                   <i class="fa-solid fa-layer-group text-indigo-600 text-[10px]"></i>
@@ -664,8 +664,8 @@
               <div id="qgis-layers-list" class="p-2 space-y-1.5 border-t border-indigo-100"></div>
             </details>
 
-            <!-- SOUS-SECTION 3 : IGN — FONDS & RÉFÉRENTIELS -->
-            <details id="layers-sec-ign" open class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+            <!-- SOUS-SECTION 3 : IGN — FONDS & RÉFÉRENTIELS (FERMÉE PAR DÉFAUT) -->
+            <details id="layers-sec-ign" class="rounded-xl border border-slate-200 bg-white overflow-hidden">
               <summary class="px-2.5 py-2 bg-slate-100/80 hover:bg-slate-100 cursor-pointer flex items-center justify-between select-none">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                   <i class="fa-solid fa-map text-sky-600 text-[10px]"></i>
@@ -787,8 +787,8 @@
               </div>
             </details>
 
-            <!-- SOUS-SECTION 4 : DRONE (CARTE UAS -> RECHERCHE NOTAM -> NOTAM -> ZONE ROUGE) -->
-            <details id="layers-sec-drone" open class="hidden rounded-xl border border-red-200 bg-white overflow-hidden">
+            <!-- SOUS-SECTION 4 : DRONE (CARTE UAS -> RECHERCHE NOTAM -> NOTAM -> ZONES STATUT ROUGE — FERMÉE PAR DÉFAUT) -->
+            <details id="layers-sec-drone" class="hidden rounded-xl border border-red-200 bg-white overflow-hidden">
               <summary class="px-2.5 py-2 bg-red-50/70 hover:bg-red-50 cursor-pointer flex items-center justify-between select-none">
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-red-950 flex items-center gap-1.5">
                   <i class="fa-solid fa-helicopter text-red-600 text-[10px]"></i>
@@ -810,15 +810,15 @@
                   <input id="layer-opacity-uas" type="range" min="0" max="100" value="65" class="layer-opacity-control gis-slider w-full" />
                 </div>
 
-                <!-- 2. Recherche NOTAM (points GPS sauvegardés & cercles cyan #06b6d4) -->
-                <div id="layer-card-notam-search" class="rounded-lg bg-cyan-50/60 border border-cyan-300 p-2 space-y-1">
+                <!-- 2. Recherche NOTAM (points GPS sauvegardés & cercles Rose Magenta #db2777) -->
+                <div id="layer-card-notam-search" class="rounded-lg bg-pink-50/60 border border-pink-300 p-2 space-y-1">
                   <div class="flex items-center justify-between gap-1">
-                    <label class="flex items-center gap-2 font-bold text-cyan-950 cursor-pointer min-w-0">
-                      <input id="layer-toggle-notam-search" type="checkbox" checked class="rounded text-cyan-600 focus:ring-cyan-500" />
-                      <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 shrink-0"></span>
+                    <label class="flex items-center gap-2 font-bold text-pink-950 cursor-pointer min-w-0">
+                      <input id="layer-toggle-notam-search" type="checkbox" checked class="rounded text-pink-600 focus:ring-pink-500" />
+                      <span class="w-2.5 h-2.5 rounded-full bg-pink-600 shrink-0"></span>
                       <span class="truncate">Recherche NOTAM</span>
                     </label>
-                    <span id="layer-opacity-val-notam-search" class="layer-opacity-control text-[10px] font-mono text-cyan-800">85%</span>
+                    <span id="layer-opacity-val-notam-search" class="layer-opacity-control text-[10px] font-mono text-pink-800">85%</span>
                   </div>
                   <input id="layer-opacity-notam-search" type="range" min="0" max="100" value="85" class="layer-opacity-control gis-slider w-full" />
                 </div>
@@ -839,7 +839,7 @@
                   <input id="layer-opacity-notam" type="range" min="0" max="100" value="90" class="layer-opacity-control gis-slider w-full" />
                 </div>
 
-                <!-- 4. Zones statut rouge (drone) -->
+                <!-- 4. Zones statut rouge (drone) — Barre maîtresse réactivant et pilotant toutes les zones rouges -->
                 <div id="layer-card-interdiction" class="rounded-lg bg-red-50/70 border border-red-200 p-2 space-y-1">
                   <div class="flex items-center justify-between">
                     <label class="flex items-center gap-2 font-bold text-red-950 cursor-pointer">
@@ -847,9 +847,9 @@
                       <i class="fa-solid fa-ban text-red-600 text-[11px]"></i>
                       <span>Zones statut rouge (drone)</span>
                     </label>
-                    <span id="layer-opacity-val-interdiction" class="layer-opacity-control text-[10px] font-mono text-red-800">100%</span>
+                    <span id="layer-opacity-val-interdiction" class="layer-opacity-control text-[10px] font-mono text-red-800">55%</span>
                   </div>
-                  <input id="layer-opacity-interdiction" type="range" min="0" max="100" value="100" class="layer-opacity-control gis-slider w-full" />
+                  <input id="layer-opacity-interdiction" type="range" min="0" max="100" value="55" title="Réactive toutes les zones rouges et ajuste leur intensité" class="layer-opacity-control gis-slider w-full" />
                 </div>
               </div>
             </details>
@@ -857,7 +857,7 @@
           </div>
         </details>
 
-        <!-- SECTION ÎLOTS, COMPTEURS DU PROJET, POINTS NOTAM, ZONES ROUGES & LISTE -->
+        <!-- SECTION ÎLOTS, COMPTEURS DU PROJET, POINTS RECHERCHE NOTAM & LISTE -->
         <section class="p-3.5 bg-slate-50 flex flex-col space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5">
@@ -922,39 +922,24 @@
           <!-- Panneau d'opacité par statut -->
           <div id="status-opacity-panel" class="hidden rounded-xl bg-white border border-slate-200 p-2.5 space-y-2 shadow-2xs text-[11px]"></div>
 
-          <!-- ENCART ADMIN : INTENSITÉ SURFACE ZONES ROUGES & RÉACTIVATION 1 CLIC -->
-          <div id="red-zones-quick-box" class="hidden rounded-xl bg-red-50/80 border border-red-200 p-2.5 space-y-1.5 text-[11px]">
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-extrabold text-red-950 flex items-center gap-1.5 min-w-0">
-                <i class="fa-solid fa-ban text-red-600 text-[11px] shrink-0"></i>
-                <span class="truncate">Zones rouges (<span id="red-zones-quick-count">0</span>)</span>
-              </span>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span id="red-zones-fill-val" class="font-mono text-[10px] text-red-800">55%</span>
-                <button id="btn-red-zones-reactivate" type="button" title="Réafficher toutes les zones rouges avec leur intensité normale" class="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-500 text-white text-[10px] font-bold transition">Réactiver</button>
-              </div>
-            </div>
-            <input id="red-zones-fill-slider" type="range" min="0" max="100" value="55" title="Régler l'intensité de la surface des zones rouges" class="gis-slider w-full" />
-          </div>
-
-          <!-- ENCART ADMIN REPLIABLE : LISTE DES POINTS « RECHERCHE NOTAM » DU PROJET -->
-          <details id="admin-notam-searches-box" class="hidden rounded-xl border border-cyan-300 bg-white overflow-hidden text-[11px]">
-            <summary class="px-2.5 py-2 bg-cyan-50/80 hover:bg-cyan-50 cursor-pointer flex items-center justify-between gap-2 select-none">
-              <span class="font-extrabold text-cyan-950 flex items-center gap-1.5 min-w-0">
+          <!-- ENCART ADMIN REPLIABLE (FERMÉ PAR DÉFAUT) : LISTE DES POINTS « RECHERCHE NOTAM » (ROSE MAGENTA) -->
+          <details id="admin-notam-searches-box" class="hidden rounded-xl border border-pink-300 bg-white overflow-hidden text-[11px]">
+            <summary class="px-2.5 py-2 bg-pink-50/80 hover:bg-pink-50 cursor-pointer flex items-center justify-between gap-2 select-none">
+              <span class="font-extrabold text-pink-950 flex items-center gap-1.5 min-w-0">
                 <span id="notam-searches-alert-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
                 <span class="truncate">Points Recherche NOTAM</span>
-                <span id="notam-searches-count-badge" class="px-1.5 py-0.2 rounded-full bg-cyan-200/80 text-cyan-950 text-[10px] font-extrabold">0</span>
+                <span id="notam-searches-count-badge" class="px-1.5 py-0.2 rounded-full bg-pink-200/80 text-pink-950 text-[10px] font-extrabold">0</span>
               </span>
-              <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-cyan-700 transition-transform duration-150"></i>
+              <i class="fa-solid fa-chevron-down accordion-chevron text-[10px] text-pink-700 transition-transform duration-150"></i>
             </summary>
-            <div class="p-2.5 space-y-2 border-t border-cyan-100 bg-slate-50/50">
+            <div class="p-2.5 space-y-2 border-t border-pink-100 bg-slate-50/50">
               <div class="flex items-center justify-between gap-2">
                 <label for="notam-stale-days-input" class="text-[10px] font-bold text-slate-600 flex items-center gap-1">
                   <span>Alerte rouge après :</span>
                   <input id="notam-stale-days-input" type="number" min="1" max="90" value="7" class="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-center font-extrabold text-slate-800 outline-none" />
                   <span>j</span>
                 </label>
-                <button id="btn-new-notam-search-point" type="button" class="px-2 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-extrabold flex items-center gap-1 transition">
+                <button id="btn-new-notam-search-point" type="button" class="px-2 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[10px] font-extrabold flex items-center gap-1 transition">
                   <i class="fa-solid fa-plus text-[9px]"></i>
                   <span>Nouveau point</span>
                 </button>
@@ -1163,7 +1148,7 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- 3. FENÊTRE CONTEXTUELLE D'ACCUEIL GÉNÉRALE (../seeds/)                -->
+  <!-- 3. FENÊTRE CONTEXTUELLE D'ACCUEIL GÉNÉRALE (../seeds/) -->
   <!-- ===================================================================== -->
   <div id="modal-welcome-portal" role="dialog" aria-modal="true" aria-labelledby="welcome-portal-title" class="hidden fixed inset-0 z-[2300] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto select-text">
     <div class="w-full max-w-5xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
@@ -1289,7 +1274,7 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- 4. MODALES MÉTIER PRINCIPALES                                         -->
+  <!-- 4. MODALES MÉTIER PRINCIPALES -->
   <!-- ===================================================================== -->
 
   <!-- 4.1 MODALE AUTHENTIFICATION SUPABASE (+ CLOUDFLARE TURNSTILE) -->
@@ -1619,11 +1604,11 @@
           </div>
         </fieldset>
 
-        <!-- Check-list terrain & drone + Bouton Vérifier NOTAM Drone -->
+        <!-- Check-list terrain & drone + Bouton Vérifier NOTAM Drone (Rose Magenta) -->
         <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
           <div class="flex items-center justify-between gap-2 mb-2">
             <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Check-list terrain &amp; drone</span>
-            <button id="btn-ilot-check-notam" type="button" class="hidden px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold items-center gap-1.5 shadow-2xs transition">
+            <button id="btn-ilot-check-notam" type="button" class="hidden px-2.5 py-1 rounded-lg bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-bold items-center gap-1.5 shadow-2xs transition">
               <i class="fa-solid fa-tower-broadcast text-[10px]"></i>
               <span>Vérifier NOTAM Drone</span>
             </button>
@@ -1930,7 +1915,7 @@
   <div id="toast-container" aria-live="polite" class="fixed bottom-4 right-4 z-[3000] flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
 
   <!-- ===================================================================== -->
-  <!-- 5. MODULES JAVASCRIPT DE L'APPLICATION (js/01 à js/06)                -->
+  <!-- 5. MODULES JAVASCRIPT DE L'APPLICATION (js/01 à js/06) -->
   <!-- ===================================================================== -->
   <script src="./js/01-config-projects.js"></script>
   <script src="./js/02-map-layers.js"></script>
