@@ -8,6 +8,97 @@ let initialSessionBootstrapped = false;
 let profileHomogeneityWatcherBound = false;
 let projectAdminTabSwitcher = null;
 
+const RECOVERY_PENDING_STORAGE_KEY = 'casdar_pending_pwd_recovery';
+let recoveryLockActive = false;
+let isSubmittingRecoveryPassword = false;
+
+// 1. Capture précoce avant que Supabase createClient() ne nettoie l'URL (?code= / #type=recovery)
+(function captureInitialRecoveryUrlSignal() {
+  try {
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const hashStr = (window.location.hash || '').replace(/^#/, '');
+    const hashParams = new URLSearchParams(hashStr);
+
+    const isRecoveryUrl =
+      searchParams.get('auth_flow') === 'recovery' ||
+      searchParams.get('type') === 'recovery' ||
+      hashParams.get('type') === 'recovery';
+
+    if (isRecoveryUrl) {
+      sessionStorage.setItem(RECOVERY_PENDING_STORAGE_KEY, '1');
+    }
+
+    const errDesc = searchParams.get('error_description') || hashParams.get('error_description');
+    const errCode = searchParams.get('error_code') || hashParams.get('error_code');
+    if (errDesc || errCode) {
+      sessionStorage.setItem('casdar_auth_url_error', errCode || errDesc);
+    }
+  } catch (_) { /* ignore */ }
+})();
+
+// 2. Lecture du claim JWT amr (Authentication Methods References) : détecte "recovery" même en PKCE ou après F5
+function isRecoveryJwtSession(session) {
+  const token = session?.access_token;
+  if (!token || typeof token !== 'string') return false;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const jsonPayload = decodeURIComponent(
+      atob(padded)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    const payload = JSON.parse(jsonPayload);
+    if (!Array.isArray(payload?.amr) || payload.amr.length === 0) return false;
+
+    // On examine la méthode d'authentification la plus récente de la session
+    let latestMethod = '';
+    let latestTs = -1;
+    payload.amr.forEach((entry) => {
+      if (typeof entry === 'string') {
+        latestMethod = entry.toLowerCase();
+      } else if (entry && typeof entry.method === 'string') {
+        const ts = Number(entry.timestamp) || 0;
+        if (ts >= latestTs) {
+          latestTs = ts;
+          latestMethod = entry.method.toLowerCase();
+        }
+      }
+    });
+    return latestMethod === 'recovery';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isRecoverySession(session, eventName = '') {
+  if (!session?.user) return false;
+  if (eventName === 'PASSWORD_RECOVERY') return true;
+  try {
+    if (sessionStorage.getItem(RECOVERY_PENDING_STORAGE_KEY) === '1') return true;
+  } catch (_) { /* ignore */ }
+  return isRecoveryJwtSession(session);
+}
+
+function cleanRecoveryParamsFromUrl() {
+  try {
+    const url = new URL(window.location.href);
+    let touched = false;
+    ['auth_flow', 'type', 'code', 'error', 'error_code', 'error_description'].forEach((k) => {
+      if (url.searchParams.has(k)) {
+        url.searchParams.delete(k);
+        touched = true;
+      }
+    });
+    if (touched) {
+      window.history.replaceState({}, '', url.toString());
+    }
+  } catch (_) { /* ignore */ }
+}
+
 // État brouillon interne de l'Éditeur de Projets (Admin / Master)
 let projEditorDraft = {
   isNew: false,
@@ -312,7 +403,7 @@ async function zoomToAdherentCommuneIfInActiveProject() {
 }
 
 // =========================================================================
-// 3. MODALE SÉCURISÉE DE RÉINITIALISATION MOT DE PASSE (CORRECTIF A9)
+// 3. MODALE SÉCURISÉE DE RÉINITIALISATION MOT DE PASSE (VERROU STRICT A9)
 // =========================================================================
 function setPasswordRecoveryFeedback(message, type = 'error') {
   const box = document.getElementById('pwd-recovery-feedback');
@@ -341,7 +432,7 @@ function ensurePasswordRecoveryModalInjected() {
   wrap.setAttribute('role', 'dialog');
   wrap.setAttribute('aria-modal', 'true');
   wrap.setAttribute('aria-labelledby', 'pwd-recovery-title');
-  wrap.className = 'hidden fixed inset-0 z-[2550] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text';
+  wrap.className = 'hidden fixed inset-0 z-[2550] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto select-text';
   wrap.innerHTML = `
     <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
       <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
@@ -350,8 +441,8 @@ function ensurePasswordRecoveryModalInjected() {
             <i class="fa-solid fa-key text-sm"></i>
           </span>
           <div>
-            <h3 id="pwd-recovery-title" class="text-sm font-extrabold">Nouveau mot de passe</h3>
-            <p class="text-[11px] text-slate-300">Réinitialisation sécurisée CASDAR Project</p>
+            <h3 id="pwd-recovery-title" class="text-sm font-extrabold">Définir votre nouveau mot de passe</h3>
+            <p id="pwd-recovery-email-sub" class="text-[11px] text-slate-300">Session de récupération verrouillée</p>
           </div>
         </div>
         <button id="btn-pwd-recovery-close" type="button" title="Annuler et fermer la session de récupération"
@@ -362,14 +453,14 @@ function ensurePasswordRecoveryModalInjected() {
 
       <form id="form-password-recovery" class="p-5 space-y-3.5 text-xs">
         <p class="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 leading-snug">
-          Définissez un nouveau mot de passe d'au moins <strong>8 caractères</strong>. Si vous annulez, la session de récupération temporaire sera immédiatement fermée par sécurité.
+          Pour votre sécurité, l'accès au portail est bloqué tant que votre nouveau mot de passe (<strong>8 caractères minimum</strong>, 12+ recommandés pour un compte Équipe) n'est pas enregistré. Une fois validé, cette session temporaire sera fermée pour vous reconnecter proprement.
         </p>
 
         <div>
           <label for="pwd-recovery-new" class="block font-bold text-slate-700 mb-1">Nouveau mot de passe <span class="text-emerald-600">*</span></label>
           <div class="relative">
             <input id="pwd-recovery-new" type="password" minlength="8" required autocomplete="new-password"
-              placeholder="8 caractères minimum"
+              placeholder="8 caractères minimum (12+ conseillés)"
               class="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
             <button id="btn-toggle-recovery-pwd" type="button" title="Afficher / masquer"
               class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
@@ -390,12 +481,12 @@ function ensurePasswordRecoveryModalInjected() {
         <div class="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
           <button id="btn-pwd-recovery-cancel" type="button"
             class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">
-            Annuler
+            Annuler et déconnecter
           </button>
           <button id="btn-pwd-recovery-submit" type="submit"
             class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm flex items-center gap-1.5 transition">
             <i class="fa-solid fa-check"></i>
-            <span>Enregistrer</span>
+            <span>Enregistrer le mot de passe</span>
           </button>
         </div>
       </form>
@@ -404,6 +495,10 @@ function ensurePasswordRecoveryModalInjected() {
   root.appendChild(wrap);
 
   const cancelAndSignOutRecovery = async () => {
+    recoveryLockActive = false;
+    isSubmittingRecoveryPassword = false;
+    try { sessionStorage.removeItem(RECOVERY_PENDING_STORAGE_KEY); } catch (_) { /* ignore */ }
+
     const p1 = document.getElementById('pwd-recovery-new');
     const p2 = document.getElementById('pwd-recovery-confirm');
     if (p1) { p1.value = ''; p1.type = 'password'; }
@@ -412,13 +507,9 @@ function ensurePasswordRecoveryModalInjected() {
     closeModal('modal-password-recovery');
 
     if (supabaseClient) {
-      try {
-        await supabaseClient.auth.signOut();
-      } catch (err) {
-        console.warn('Fermeture session récupération :', err);
-      }
+      try { await supabaseClient.auth.signOut(); } catch (_) { /* ignore */ }
     }
-    showToast('Réinitialisation annulée : session de récupération fermée.', 'info', 4000);
+    showToast('Réinitialisation annulée : la session temporaire a été fermée.', 'info', 4200);
   };
 
   document.getElementById('btn-pwd-recovery-close')?.addEventListener('click', cancelAndSignOutRecovery);
@@ -453,27 +544,55 @@ function ensurePasswordRecoveryModalInjected() {
     const submitBtn = document.getElementById('btn-pwd-recovery-submit');
     if (submitBtn) submitBtn.disabled = true;
     setPasswordRecoveryFeedback('');
+    isSubmittingRecoveryPassword = true;
+
+    const userEmailToPrefill = String(currentUser?.email || '').trim();
+    const openTeamLoginAfter = isAnyAdmin();
 
     try {
       const { error } = await supabaseClient.auth.updateUser({ password: p1 });
       if (error) throw error;
+
+      try { sessionStorage.removeItem(RECOVERY_PENDING_STORAGE_KEY); } catch (_) { /* ignore */ }
+      recoveryLockActive = false;
 
       const f1 = document.getElementById('pwd-recovery-new');
       const f2 = document.getElementById('pwd-recovery-confirm');
       if (f1) { f1.value = ''; f1.type = 'password'; }
       if (f2) { f2.value = ''; f2.type = 'password'; }
       closeModal('modal-password-recovery');
-      showToast('Votre nouveau mot de passe a bien été enregistré.', 'success', 4500);
+
+      // Révocation immédiate de la session temporaire de récupération
+      try { await supabaseClient.auth.signOut(); } catch (_) { /* ignore */ }
+
+      openAuthModal(openTeamLoginAfter ? 'equipe' : 'adherent', 'login');
+      const emailInput = document.getElementById('auth-email');
+      if (emailInput && userEmailToPrefill) emailInput.value = userEmailToPrefill;
+      setAuthFeedback('Nouveau mot de passe enregistré ! Connectez-vous maintenant avec celui-ci.', 'success');
+      showToast('Mot de passe mis à jour. Reconnectez-vous avec votre nouveau mot de passe.', 'success', 5000);
     } catch (err) {
       setPasswordRecoveryFeedback(`Impossible de mettre à jour le mot de passe : ${err.message}`, 'error');
     } finally {
+      isSubmittingRecoveryPassword = false;
       if (submitBtn) submitBtn.disabled = false;
     }
   });
 }
 
-function openPasswordRecoveryModal() {
+function openPasswordRecoveryModal(emailHint = '') {
   ensurePasswordRecoveryModalInjected();
+  const modalEl = document.getElementById('modal-password-recovery');
+  const subEl = document.getElementById('pwd-recovery-email-sub');
+  if (subEl) {
+    const mail = emailHint || currentUser?.email || '';
+    subEl.textContent = mail ? `Compte : ${mail}` : 'Session de récupération verrouillée';
+  }
+
+  // Si déjà affichée à l'écran, ne pas effacer la saisie en cours
+  if (modalEl && !modalEl.classList.contains('hidden')) {
+    return;
+  }
+
   const p1 = document.getElementById('pwd-recovery-new');
   const p2 = document.getElementById('pwd-recovery-confirm');
   if (p1) { p1.value = ''; p1.type = 'password'; }
@@ -481,15 +600,29 @@ function openPasswordRecoveryModal() {
   const eyeBtn = document.getElementById('btn-toggle-recovery-pwd');
   if (eyeBtn) eyeBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
   setPasswordRecoveryFeedback('');
+  closeModal('modal-auth');
   openModal('modal-password-recovery');
   setTimeout(() => p1?.focus(), 80);
 }
 
 async function handleSessionChange(event, session) {
+  if (isSubmittingRecoveryPassword) return;
+
   const nextUser = session?.user || null;
   const prevUserId = currentUser ? currentUser.id : null;
   const nextUserId = nextUser ? nextUser.id : null;
 
+  // Verrou prioritaire : toute session issue d'un lien de réinitialisation est bloquée sur la modale dédiée
+  if (nextUser && (recoveryLockActive || isRecoverySession(session, event))) {
+    recoveryLockActive = true;
+    currentUser = nextUser;
+    cleanRecoveryParamsFromUrl();
+    await loadOrCreateMyProfil();
+    openPasswordRecoveryModal(nextUser.email || '');
+    return;
+  }
+
+  recoveryLockActive = false;
   currentUser = nextUser;
 
   if (!currentUser) {
@@ -546,10 +679,6 @@ async function handleSessionChange(event, session) {
 
   applyRoleUI();
 
-  if (event === 'PASSWORD_RECOVERY') {
-    openPasswordRecoveryModal();
-  }
-
   if (typeof loadAllMessages === 'function') {
     loadAllMessages();
   }
@@ -586,12 +715,30 @@ async function handleSessionChange(event, session) {
 async function bootCasdarSessionAndRouting() {
   initSupabaseClient();
 
+  let initialSession = null;
   if (supabaseClient) {
     try {
       const { data } = await supabaseClient.auth.getSession();
-      if (data?.session?.user) {
-        currentUser = data.session.user;
+      initialSession = data?.session || null;
+      if (initialSession?.user) {
+        currentUser = initialSession.user;
         await loadOrCreateMyProfil();
+
+        // Si la session restaurée ou échangée au démarrage provient d'un lien de réinitialisation
+        if (isRecoverySession(initialSession, 'INITIAL_SESSION')) {
+          recoveryLockActive = true;
+          initialSessionBootstrapped = true;
+          cleanRecoveryParamsFromUrl();
+          await loadProjectsCatalogAndSynthesis();
+          const previewProj = getVisibleProjectsForCurrentUser()[0] || projectsCatalog[0] || DEFAULT_PROJECTS_FALLBACK[0];
+          activeProject = previewProj;
+          applyThemeAndProjectChrome(previewProj);
+          renderWelcomePortal();
+          openModal('modal-welcome-portal');
+          openPasswordRecoveryModal(initialSession.user.email || '');
+          return;
+        }
+
         if (isAnyAdmin()) await loadAdminMembersList();
       }
     } catch (err) {
@@ -600,6 +747,21 @@ async function bootCasdarSessionAndRouting() {
   }
 
   initialSessionBootstrapped = true;
+
+  // Si un lien de réinitialisation expiré ou ouvert dans un autre navigateur a renvoyé une erreur URL
+  try {
+    const authUrlErr = sessionStorage.getItem('casdar_auth_url_error');
+    if (authUrlErr) {
+      sessionStorage.removeItem('casdar_auth_url_error');
+      sessionStorage.removeItem(RECOVERY_PENDING_STORAGE_KEY);
+      cleanRecoveryParamsFromUrl();
+      showToast(
+        'Lien expiré ou ouvert dans un autre navigateur : redemandez un lien « Mot de passe oublié » et ouvrez-le dans ce même navigateur sous 5 minutes.',
+        'warning',
+        6500
+      );
+    }
+  } catch (_) { /* ignore */ }
 
   await loadProjectsCatalogAndSynthesis();
 
@@ -1155,14 +1317,15 @@ async function handleAuthSubmit(e) {
         setAuthFeedback(neutralSignupMsg, 'success');
       }
     } else if (authModalTab === 'reset') {
+      const recoveryRedirectUrl = `${redirectUrl}?auth_flow=recovery`;
       const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
-        redirectTo: redirectUrl,
+        redirectTo: recoveryRedirectUrl,
         ...(captchaToken ? { captchaToken } : {})
       });
       resetTurnstileWidget();
       if (error) throw error;
       setAuthFeedback(
-        'Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé.',
+        'Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé (ouvrez-le dans ce même navigateur).',
         'success'
       );
     }
