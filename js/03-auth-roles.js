@@ -1,11 +1,12 @@
 // =========================================================================
-// CASDAR PROJECT — MODULE 03 : AUTHENTIFICATION SUPABASE, TURNSTILE,
-// RÔLES (ADHERENT / ADMIN / MASTER + PROJETS_AUTORISES), MON PROFIL &
-// ÉDITEUR DE PROJETS / DROITS ÉQUIPE
+// CASDAR PROJECT — MODULE 03 : AUTHENTIFICATION SUPABASE (PKCE), TURNSTILE,
+// RÉINITIALISATION SÉCURISÉE (A9), RÔLES & PROJETS AUTORISÉS (A8/A10),
+// MON PROFIL (CODE POSTAL) & ÉDITEUR DE PROJETS SANS CONFIG LOCALSTORAGE (A4)
 // =========================================================================
 
 let initialSessionBootstrapped = false;
 let profileHomogeneityWatcherBound = false;
+let projectAdminTabSwitcher = null;
 
 // État brouillon interne de l'Éditeur de Projets (Admin / Master)
 let projEditorDraft = {
@@ -19,8 +20,11 @@ let projEditorDraft = {
 };
 let allProfilesDirectoryCache = [];
 
+const PROFILS_SAFE_COLUMNS =
+  'user_id, email, prenom, nom, telephone, exploitation, commune, commune_insee, role, projets_autorises, receive_daily_digest, created_at, updated_at';
+
 // =========================================================================
-// 1. UTILITAIRES D'IDENTITÉ & ANNUAIRE ADHÉRENTS (PARTAGÉS AVEC 04 & 05)
+// 1. UTILITAIRES D'IDENTITÉ & ANNUAIRE ADHÉRENTS (SANS HOMONYMES — A10)
 // =========================================================================
 function extractUserFirstNameOnly() {
   const rawPrenom = String(currentProfil?.prenom || currentUser?.user_metadata?.prenom || '').trim();
@@ -64,6 +68,7 @@ function getKnownAdherentDirectory() {
       phone: String(m.telephone || m.phone || '').trim(),
       exploitation: String(m.exploitation || '').trim(),
       commune: String(m.commune || '').trim(),
+      commune_insee: String(m.commune_insee || '').trim(),
       role: m.role || 'adherent'
     });
   });
@@ -83,6 +88,7 @@ function getKnownAdherentDirectory() {
       phone: String(a.phone || '').trim(),
       exploitation: String(a.exploitation || '').trim(),
       commune: String(p.commune || '').trim(),
+      commune_insee: '',
       role: 'adherent'
     });
   });
@@ -90,7 +96,9 @@ function getKnownAdherentDirectory() {
   return Array.from(byUid.values()).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 }
 
-function resolveMatchingAdherentAccount({ linkedUserId = '', email = '', prenom = '', nom = '', rawName = '' } = {}) {
+// Correctif A10 : aucun rapprochement automatique sur nom/prénom homonyme
+// Seuls un user_id explicite ou une correspondance d'e-mail exacte sont retenus
+function resolveMatchingAdherentAccount({ linkedUserId = '', email = '' } = {}) {
   const directory = getKnownAdherentDirectory();
   if (linkedUserId) {
     const exactUid = directory.find((m) => m.user_id === linkedUserId);
@@ -98,21 +106,9 @@ function resolveMatchingAdherentAccount({ linkedUserId = '', email = '', prenom 
   }
 
   const normEmail = String(email || '').trim().toLowerCase();
-  if (normEmail) {
+  if (normEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail)) {
     const byMail = directory.find((m) => m.email && m.email === normEmail);
     if (byMail) return byMail;
-  }
-
-  const targetFull = normalizeSearchText([prenom, nom].filter(Boolean).join(' ') || rawName);
-  const targetRev = normalizeSearchText([nom, prenom].filter(Boolean).join(' '));
-  if (targetFull && targetFull !== '.') {
-    const byName = directory.find((m) => {
-      const mFull = normalizeSearchText([m.prenom, m.nom].filter(Boolean).join(' ') || m.name);
-      const mRev = normalizeSearchText([m.nom, m.prenom].filter(Boolean).join(' '));
-      return (mFull && (mFull === targetFull || mFull === targetRev)) ||
-             (mRev && (mRev === targetFull || mRev === targetRev));
-    });
-    if (byName) return byName;
   }
 
   return null;
@@ -126,7 +122,7 @@ async function loadAdminMembersList() {
   try {
     const { data, error } = await supabaseClient
       .from('profils')
-      .select('*')
+      .select(PROFILS_SAFE_COLUMNS)
       .order('nom', { ascending: true });
     if (!error && Array.isArray(data)) {
       adminMembersList = data.filter((r) => r && r.user_id);
@@ -138,7 +134,7 @@ async function loadAdminMembersList() {
 }
 
 // =========================================================================
-// 2. INITIALISATION SUPABASE, PROFIL UTILISATEUR & ROUTAGE AU DÉMARRAGE
+// 2. INITIALISATION SUPABASE (PKCE), PROFIL & ROUTAGE AU DÉMARRAGE
 // =========================================================================
 function initSupabaseClient() {
   if (!window.supabase || typeof window.supabase.createClient !== 'function') {
@@ -148,7 +144,7 @@ function initSupabaseClient() {
 
   if (!isSupabaseKeyConfigured()) {
     supabaseClient = null;
-    setSupabaseBadgeState('warn', 'Clé Supabase à configurer');
+    setSupabaseBadgeState('error', 'Configuration Supabase invalide');
     applyRoleUI();
     return null;
   }
@@ -159,6 +155,7 @@ function initSupabaseClient() {
       getEffectiveSupabaseKey(),
       {
         auth: {
+          flowType: 'pkce', // Correctif A5
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true
@@ -170,7 +167,7 @@ function initSupabaseClient() {
 
     supabaseClient.auth.onAuthStateChange((event, session) => {
       if (event === 'INITIAL_SESSION' && !initialSessionBootstrapped) {
-        return; // Géré de façon déterministe par bootCasdarSessionAndRouting()
+        return;
       }
       setTimeout(async () => {
         await handleSessionChange(event, session);
@@ -207,7 +204,7 @@ async function loadOrCreateMyProfil() {
     try {
       const { data: fallbackRow } = await supabaseClient
         .from('profils')
-        .select('*')
+        .select(PROFILS_SAFE_COLUMNS)
         .eq('user_id', currentUser.id)
         .maybeSingle();
       if (fallbackRow) profilRow = fallbackRow;
@@ -253,10 +250,12 @@ async function loadOrCreateMyProfil() {
   }
 
   currentProfil = resolvedProfil;
+  if (currentProfil.commune_insee && typeof resolvePostalCodeByInsee === 'function') {
+    resolvePostalCodeByInsee(currentProfil.commune_insee);
+  }
   return currentProfil;
 }
 
-// Cadrage intelligent sur la commune de l'adhérent UNIQUEMENT si elle est située dans le secteur du projet ouvert
 async function zoomToAdherentCommuneIfInActiveProject() {
   if (!map || !isAdherent() || welcomePortalOpenOnBoot || isNationalMasterView) return false;
   if (parseUrlAppParams().gps) return false;
@@ -312,22 +311,178 @@ async function zoomToAdherentCommuneIfInActiveProject() {
   }
 }
 
-async function promptNewPasswordAfterRecovery() {
-  const newPassword = window.prompt(
-    'Réinitialisation du mot de passe CASDAR Project :\nSaisissez votre nouveau mot de passe (6 caractères minimum) :'
-  );
-  if (!newPassword) return;
-  if (newPassword.length < 6) {
-    showToast('Le mot de passe doit contenir au moins 6 caractères.', 'warning');
+// =========================================================================
+// 3. MODALE SÉCURISÉE DE RÉINITIALISATION MOT DE PASSE (CORRECTIF A9)
+// =========================================================================
+function setPasswordRecoveryFeedback(message, type = 'error') {
+  const box = document.getElementById('pwd-recovery-feedback');
+  if (!box) return;
+  if (!message) {
+    box.classList.add('hidden');
+    box.textContent = '';
     return;
   }
-  try {
-    const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
-    if (error) throw error;
-    showToast('Votre nouveau mot de passe a bien été enregistré.', 'success');
-  } catch (err) {
-    showToast(`Impossible de mettre à jour le mot de passe : ${err.message}`, 'error');
-  }
+  const styles = {
+    error: 'bg-red-50 border border-red-200 text-red-700',
+    success: 'bg-emerald-50 border border-emerald-200 text-emerald-800',
+    info: 'bg-sky-50 border border-sky-200 text-sky-800'
+  };
+  box.className = `rounded-lg p-2.5 text-xs font-medium ${styles[type] || styles.error}`;
+  box.textContent = message;
+  box.classList.remove('hidden');
+}
+
+function ensurePasswordRecoveryModalInjected() {
+  if (document.getElementById('modal-password-recovery')) return;
+  const root = document.getElementById('dynamic-modals-root') || document.body;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'modal-password-recovery';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-modal', 'true');
+  wrap.setAttribute('aria-labelledby', 'pwd-recovery-title');
+  wrap.className = 'hidden fixed inset-0 z-[2550] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto select-text';
+  wrap.innerHTML = `
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shadow-sm">
+            <i class="fa-solid fa-key text-sm"></i>
+          </span>
+          <div>
+            <h3 id="pwd-recovery-title" class="text-sm font-extrabold">Nouveau mot de passe</h3>
+            <p class="text-[11px] text-slate-300">Réinitialisation sécurisée CASDAR Project</p>
+          </div>
+        </div>
+        <button id="btn-pwd-recovery-close" type="button" title="Annuler et fermer la session de récupération"
+          class="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <form id="form-password-recovery" class="p-5 space-y-3.5 text-xs">
+        <p class="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 leading-snug">
+          Définissez un nouveau mot de passe d'au moins <strong>8 caractères</strong>. Si vous annulez, la session de récupération temporaire sera immédiatement fermée par sécurité.
+        </p>
+
+        <div>
+          <label for="pwd-recovery-new" class="block font-bold text-slate-700 mb-1">Nouveau mot de passe <span class="text-emerald-600">*</span></label>
+          <div class="relative">
+            <input id="pwd-recovery-new" type="password" minlength="8" required autocomplete="new-password"
+              placeholder="8 caractères minimum"
+              class="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
+            <button id="btn-toggle-recovery-pwd" type="button" title="Afficher / masquer"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+              <i class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label for="pwd-recovery-confirm" class="block font-bold text-slate-700 mb-1">Confirmer le mot de passe <span class="text-emerald-600">*</span></label>
+          <input id="pwd-recovery-confirm" type="password" minlength="8" required autocomplete="new-password"
+            placeholder="Saisissez à nouveau le mot de passe"
+            class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
+        </div>
+
+        <div id="pwd-recovery-feedback" class="hidden rounded-lg p-2.5 text-xs font-medium"></div>
+
+        <div class="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
+          <button id="btn-pwd-recovery-cancel" type="button"
+            class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition">
+            Annuler
+          </button>
+          <button id="btn-pwd-recovery-submit" type="submit"
+            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-sm flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-check"></i>
+            <span>Enregistrer</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  `;
+  root.appendChild(wrap);
+
+  const cancelAndSignOutRecovery = async () => {
+    const p1 = document.getElementById('pwd-recovery-new');
+    const p2 = document.getElementById('pwd-recovery-confirm');
+    if (p1) { p1.value = ''; p1.type = 'password'; }
+    if (p2) { p2.value = ''; p2.type = 'password'; }
+    setPasswordRecoveryFeedback('');
+    closeModal('modal-password-recovery');
+
+    if (supabaseClient) {
+      try {
+        await supabaseClient.auth.signOut();
+      } catch (err) {
+        console.warn('Fermeture session récupération :', err);
+      }
+    }
+    showToast('Réinitialisation annulée : session de récupération fermée.', 'info', 4000);
+  };
+
+  document.getElementById('btn-pwd-recovery-close')?.addEventListener('click', cancelAndSignOutRecovery);
+  document.getElementById('btn-pwd-recovery-cancel')?.addEventListener('click', cancelAndSignOutRecovery);
+
+  const btnEye = document.getElementById('btn-toggle-recovery-pwd');
+  btnEye?.addEventListener('click', () => {
+    const p1 = document.getElementById('pwd-recovery-new');
+    const p2 = document.getElementById('pwd-recovery-confirm');
+    if (!p1) return;
+    const show = p1.type === 'password';
+    p1.type = show ? 'text' : 'password';
+    if (p2) p2.type = show ? 'text' : 'password';
+    btnEye.innerHTML = show ? '<i class="fa-solid fa-eye-slash"></i>' : '<i class="fa-solid fa-eye"></i>';
+  });
+
+  document.getElementById('form-password-recovery')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!supabaseClient) return;
+
+    const p1 = document.getElementById('pwd-recovery-new')?.value || '';
+    const p2 = document.getElementById('pwd-recovery-confirm')?.value || '';
+    if (p1.length < 8) {
+      setPasswordRecoveryFeedback('Le nouveau mot de passe doit contenir au moins 8 caractères.', 'error');
+      return;
+    }
+    if (p1 !== p2) {
+      setPasswordRecoveryFeedback('Les deux mots de passe ne correspondent pas.', 'error');
+      return;
+    }
+
+    const submitBtn = document.getElementById('btn-pwd-recovery-submit');
+    if (submitBtn) submitBtn.disabled = true;
+    setPasswordRecoveryFeedback('');
+
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password: p1 });
+      if (error) throw error;
+
+      const f1 = document.getElementById('pwd-recovery-new');
+      const f2 = document.getElementById('pwd-recovery-confirm');
+      if (f1) { f1.value = ''; f1.type = 'password'; }
+      if (f2) { f2.value = ''; f2.type = 'password'; }
+      closeModal('modal-password-recovery');
+      showToast('Votre nouveau mot de passe a bien été enregistré.', 'success', 4500);
+    } catch (err) {
+      setPasswordRecoveryFeedback(`Impossible de mettre à jour le mot de passe : ${err.message}`, 'error');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+}
+
+function openPasswordRecoveryModal() {
+  ensurePasswordRecoveryModalInjected();
+  const p1 = document.getElementById('pwd-recovery-new');
+  const p2 = document.getElementById('pwd-recovery-confirm');
+  if (p1) { p1.value = ''; p1.type = 'password'; }
+  if (p2) { p2.value = ''; p2.type = 'password'; }
+  const eyeBtn = document.getElementById('btn-toggle-recovery-pwd');
+  if (eyeBtn) eyeBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+  setPasswordRecoveryFeedback('');
+  openModal('modal-password-recovery');
+  setTimeout(() => p1?.focus(), 80);
 }
 
 async function handleSessionChange(event, session) {
@@ -344,6 +499,12 @@ async function handleSessionChange(event, session) {
     adminMembersList = [];
     adherentOwnParcels = [];
     allMessagesCache = [];
+    notamSearchesCache = [];
+    nationalOverviewPoints = [];
+    nationalOverviewLoaded = false;
+    notamSearchLayerGroup?.clearLayers();
+    window.casdarNotamResultsGroup?.clearLayers();
+    nationalPointsLayerGroup?.clearLayers();
     if (typeof updateUnreadMessagesBadge === 'function') updateUnreadMessagesBadge();
 
     if (currentTool && typeof setAdminTool === 'function') setAdminTool(null);
@@ -353,7 +514,6 @@ async function handleSessionChange(event, session) {
     }
     setCadastreLayerActive(false);
 
-    // Si l'utilisateur quitte un projet Brouillon ou la Vue nationale, revenir à l'accueil public
     await loadProjectsCatalogAndSynthesis();
     if (isNationalMasterView || (activeProject && activeProject.etat === 'brouillon')) {
       isNationalMasterView = false;
@@ -387,14 +547,13 @@ async function handleSessionChange(event, session) {
   applyRoleUI();
 
   if (event === 'PASSWORD_RECOVERY') {
-    promptNewPasswordAfterRecovery();
+    openPasswordRecoveryModal();
   }
 
   if (typeof loadAllMessages === 'function') {
     loadAllMessages();
   }
 
-  // Si la modale d'accueil initiale est encore ouverte (../seeds/ sans ?projet=), ne pas charger la carte en fond
   if (welcomePortalOpenOnBoot) {
     renderWelcomePortal();
     return;
@@ -404,8 +563,12 @@ async function handleSessionChange(event, session) {
     await applyProjectToMap(activeProject, { fitProject: false });
 
     if (isAdmin()) {
+      await purgeExpiredNotamRedZones(getActiveProjectSlug(), false);
       if (typeof fetchParcelsFromCloud === 'function') {
         await fetchParcelsFromCloud(true);
+      }
+      if (typeof window.loadProjectNotamSearches === 'function') {
+        await window.loadProjectNotamSearches(getActiveProjectSlug());
       }
     } else if (isAdherent()) {
       setCadastreLayerActive(true);
@@ -420,7 +583,6 @@ async function handleSessionChange(event, session) {
   }
 }
 
-// Amorçage initial appelé une seule fois quand les 5 modules sont chargés
 async function bootCasdarSessionAndRouting() {
   initSupabaseClient();
 
@@ -442,7 +604,6 @@ async function bootCasdarSessionAndRouting() {
   await loadProjectsCatalogAndSynthesis();
 
   const urlParams = parseUrlAppParams();
-  // Rétrocompatibilité : un ancien lien GPS sans ?projet= ouvre L'autoroute de la pluie
   const requestedSlug = urlParams.projet || (urlParams.gps ? 'autoroute-pluie' : null);
 
   if (requestedSlug) {
@@ -465,7 +626,6 @@ async function bootCasdarSessionAndRouting() {
     }
   }
 
-  // Cas ../seeds/ sans ?projet= : ouverture de la fenêtre d'accueil SANS charger les parcelles carte en arrière-plan
   welcomePortalOpenOnBoot = true;
   const defaultPreview = getVisibleProjectsForCurrentUser()[0] || projectsCatalog[0] || DEFAULT_PROJECTS_FALLBACK[0];
   activeProject = defaultPreview;
@@ -477,7 +637,7 @@ async function bootCasdarSessionAndRouting() {
 }
 
 // =========================================================================
-// 3. APPLICATION VISUELLE DES RÔLES & DROITS SUR L'INTERFACE (applyRoleUI)
+// 4. APPLICATION VISUELLE DES RÔLES & DROITS SUR L'INTERFACE (applyRoleUI)
 // =========================================================================
 function setAdminToolsCollapsed(collapsed, persist = true) {
   const body = document.getElementById('admin-toolbar-body');
@@ -491,22 +651,22 @@ function setAdminToolsCollapsed(collapsed, persist = true) {
 }
 
 function applyRoleUI() {
-  const globalRole = getRole(); // 'visitor' | 'adherent' | 'admin' | 'master'
+  const globalRole = getRole();
   const visitor = isVisitor();
   const anyAdmin = isAnyAdmin();
   const master = isMaster();
-  const projectAdmin = isAdmin(); // Admin autorisé sur le projet actif ou Master
-  const projectAdherent = isAdherent(); // Adhérent (ou Admin consultant un projet hors de ses projets_autorises)
+  const projectAdmin = isAdmin();
+  const projectAdherent = isAdherent();
   const foret = isForetTheme();
   const canDeclare = canDeclareOnActiveProject();
+  const droneEnabled = activeProject?.ui_options?.drone_enabled !== false;
+  const showDroneAdmin = Boolean(projectAdmin && droneEnabled && !isNationalMasterView);
 
-  // Attributs globaux sur <body> utilisés par css/app.css
   document.body.setAttribute('data-role', visitor ? 'visitor' : (projectAdmin ? 'admin' : 'adherent'));
   document.body.setAttribute('data-user-role', globalRole);
   document.body.setAttribute('data-can-admin', String(projectAdmin));
   document.body.setAttribute('data-project-etat', activeProject?.etat || 'ouvert');
 
-  // Barre supérieure : boutons Connexion vs Session utilisateur
   const authBtnsBox = document.getElementById('auth-buttons-box');
   const sessionBox = document.getElementById('user-session-box');
   const rolePill = document.getElementById('user-role-pill');
@@ -549,7 +709,6 @@ function applyRoleUI() {
     }
   }
 
-  // Boutons Synthèse & Projets en barre haute (accessibles à tous les Admin & Master)
   const toggleFlexBtn = (id, show) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -559,9 +718,7 @@ function applyRoleUI() {
 
   toggleFlexBtn('btn-open-synthesis', anyAdmin);
   toggleFlexBtn('btn-open-project-admin', anyAdmin);
-  document.getElementById('btn-supabase-config')?.classList.toggle('hidden', !anyAdmin);
 
-  // Bandeaux d'état dans le panneau latéral
   document.getElementById('banner-state-visitor')?.classList.toggle('hidden', !visitor);
   document.getElementById('banner-state-adherent')?.classList.toggle('hidden', !projectAdherent);
   document.getElementById('banner-state-admin')?.classList.toggle('hidden', !projectAdmin);
@@ -590,14 +747,16 @@ function applyRoleUI() {
   if (bAdmEmail && currentUser) bAdmEmail.textContent = currentUser.email || 'admin';
   if (bAdmDesc) {
     bAdmDesc.textContent = isNationalMasterView
-      ? 'Vue nationale active : lecture consolidée selon le cadrage écran. Sélectionnez un projet précis pour éditer ou importer.'
+      ? `Vue nationale active : points colorés par statut (bascule polygones au zoom ≥ ${NATIONAL_VIEW_POLYGON_MIN_ZOOM}). Ouvrez un projet pour éditer ou importer.`
       : 'Secteur complet chargé : prospection, imports par commune, édition du périmètre, découpe d’îlots et synthèse.';
   }
 
-  // Barres d'outils Adhérent vs Équipe
   document.getElementById('adherent-toolbar')?.classList.toggle('hidden', !(projectAdherent && canDeclare && !isNationalMasterView));
   document.getElementById('admin-toolbar')?.classList.toggle('hidden', !(projectAdmin && !isNationalMasterView));
   document.getElementById('admin-fire-assistant-row')?.classList.toggle('hidden', !(foret && projectAdmin && !isNationalMasterView));
+  document.getElementById('btn-tool-notam-gps')?.classList.toggle('hidden', !showDroneAdmin);
+  document.getElementById('red-zones-quick-box')?.classList.toggle('hidden', !showDroneAdmin);
+  document.getElementById('admin-notam-searches-box')?.classList.toggle('hidden', !showDroneAdmin);
 
   if (!projectAdmin && currentTool !== null && currentTool !== 'edit_geom' && currentTool !== 'cutout_split') {
     if (typeof setAdminTool === 'function') setAdminTool(null);
@@ -607,7 +766,6 @@ function applyRoleUI() {
     window.setAdherentDeclarationMode(false);
   }
 
-  // Contrôles de la liste des îlots, filtres, lot et exports
   document.getElementById('ilots-list-container')?.classList.toggle('hidden', visitor);
   document.getElementById('import-export-bar')?.classList.toggle('hidden', !(projectAdmin && !isNationalMasterView));
   document.getElementById('btn-toggle-batch-mode')?.classList.toggle('hidden', !projectAdmin);
@@ -621,7 +779,6 @@ function applyRoleUI() {
     document.getElementById('status-opacity-panel')?.classList.add('hidden');
   }
 
-  // Filtre statut & boîte Résultat du filtre : masqués pour l'Adhérent
   document.getElementById('ilot-status-filter')?.classList.toggle('hidden', projectAdherent);
   document.getElementById('filtered-surface-box')?.classList.toggle('hidden', projectAdherent);
   if (projectAdherent && uiState.statusFilter !== 'all') {
@@ -640,7 +797,6 @@ function applyRoleUI() {
     document.getElementById('admin-batch-bar')?.classList.add('hidden');
   }
 
-  // Boutons rapides 1 clic « Mes parcelles » (Adhérent uniquement)
   ['btn-map-my-parcels', 'btn-zoom-my-parcels-desktop', 'btn-zoom-my-parcels-mobile'].forEach((id) => {
     toggleFlexBtn(id, projectAdherent && !isNationalMasterView);
   });
@@ -655,7 +811,7 @@ function applyRoleUI() {
 }
 
 // =========================================================================
-// 4. MODALE AUTHENTIFICATION & CLOUDFLARE TURNSTILE
+// 5. MODALE AUTHENTIFICATION & CLOUDFLARE TURNSTILE (A4, A5, A9)
 // =========================================================================
 function renderTurnstileWidget(retryCount = 0) {
   const container = document.getElementById('turnstile-container');
@@ -744,9 +900,8 @@ function setAuthFeedback(message, type = 'error') {
 }
 
 function openAuthModal(context = 'adherent', initialTab = 'login') {
-  if (!isSupabaseKeyConfigured()) {
-    showToast("Configurez d'abord l'URL et la clé publique Supabase.", 'warning');
-    openModal('modal-supabase-config');
+  if (!isSupabaseKeyConfigured() || !supabaseClient) {
+    showToast('Service d’authentification momentanément indisponible.', 'error');
     return;
   }
 
@@ -835,6 +990,14 @@ function switchAuthTab(tabName) {
   if (passwordInput) {
     passwordInput.required = authModalTab !== 'reset';
     passwordInput.autocomplete = isSignup ? 'new-password' : 'current-password';
+    // 8 caractères min à la création (A9), sans bloquer d'éventuels anciens mots de passe à la connexion
+    if (isSignup) {
+      passwordInput.minLength = 8;
+      passwordInput.placeholder = '8 caractères minimum';
+    } else {
+      passwordInput.removeAttribute('minlength');
+      passwordInput.placeholder = '••••••••';
+    }
   }
 
   const submitLabel = document.getElementById('btn-auth-submit-label');
@@ -850,7 +1013,7 @@ function switchAuthTab(tabName) {
 async function handleAuthSubmit(e) {
   e.preventDefault();
   if (!supabaseClient) {
-    setAuthFeedback('Client Supabase non initialisé. Vérifiez la clé publique Supabase.', 'error');
+    setAuthFeedback('Service Supabase non initialisé.', 'error');
     return;
   }
 
@@ -880,7 +1043,8 @@ async function handleAuthSubmit(e) {
   setAuthFeedback('');
 
   try {
-    const redirectUrl = getAppBaseUrl();
+    // Correctif A5 : URL de redirection publique constante
+    const redirectUrl = getAuthRedirectUrl();
 
     if (authModalTab === 'login') {
       const { data, error } = await supabaseClient.auth.signInWithPassword({
@@ -929,12 +1093,12 @@ async function handleAuthSubmit(e) {
         setAuthFeedback('Veuillez renseigner votre commune principale.', 'error');
         return;
       }
-      if (password.length < 6) {
-        setAuthFeedback('Le mot de passe doit contenir au moins 6 caractères.', 'error');
+      if (password.length < 8) {
+        setAuthFeedback('Le mot de passe doit contenir au moins 8 caractères.', 'error');
         return;
       }
 
-      let communeNom = communeRaw;
+      let communeNom = stripTrailingCodeInParens(communeRaw);
       let communeInsee = communeInseeHidden;
       try {
         const resolved = await resolveCommuneInsee(communeRaw, communeInseeHidden);
@@ -942,7 +1106,7 @@ async function handleAuthSubmit(e) {
           setAuthFeedback('Commune introuvable. Tapez son nom ou code postal et choisissez dans la liste.', 'error');
           return;
         }
-        communeNom = String(resolved.nom || communeRaw).replace(/\s*\([^)]*\)\s*$/, '').trim();
+        communeNom = stripTrailingCodeInParens(resolved.nom || communeRaw);
         communeInsee = resolved.code;
       } catch (_) { /* conserve la saisie texte si coupure GeoAPI */ }
 
@@ -964,23 +1128,21 @@ async function handleAuthSubmit(e) {
       });
       resetTurnstileWidget();
 
+      // Correctif A9 : message neutre pour éviter l'énumération des comptes existants
+      const neutralSignupMsg =
+        "Si cette adresse n'est pas déjà enregistrée, un e-mail de confirmation vient d'être envoyé (pensez à vérifier vos spams). Si vous possédez déjà un compte, utilisez « Connexion » ou « Mot de passe oublié ».";
+
       if (error) {
         const errStr = `${error.code || ''} ${error.message || ''}`;
         if (/already registered|already exists|user_already_exists|duplicate|existe déjà/i.test(errStr)) {
-          setAuthFeedback(
-            "Cette adresse e-mail est déjà utilisée par un compte existant. Passez sur l'onglet « Connexion » ou « Mot de passe oublié ».",
-            'error'
-          );
+          setAuthFeedback(neutralSignupMsg, 'info');
           return;
         }
         throw error;
       }
 
       if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        setAuthFeedback(
-          "Cette adresse e-mail est déjà associée à un compte existant. Passez sur l'onglet « Connexion » ou « Mot de passe oublié ».",
-          'error'
-        );
+        setAuthFeedback(neutralSignupMsg, 'info');
         return;
       }
 
@@ -990,10 +1152,7 @@ async function handleAuthSubmit(e) {
         closeModal('modal-auth');
         showToast('Compte créé et connecté avec succès !', 'success');
       } else {
-        setAuthFeedback(
-          'Compte créé ! Vérifiez votre boîte mail (et vos spams) pour confirmer votre inscription.',
-          'success'
-        );
+        setAuthFeedback(neutralSignupMsg, 'success');
       }
     } else if (authModalTab === 'reset') {
       const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
@@ -1002,7 +1161,10 @@ async function handleAuthSubmit(e) {
       });
       resetTurnstileWidget();
       if (error) throw error;
-      setAuthFeedback('Un lien de réinitialisation vient d’être envoyé à votre adresse e-mail.', 'success');
+      setAuthFeedback(
+        'Si un compte correspond à cette adresse, un lien de réinitialisation vient d’être envoyé.',
+        'success'
+      );
     }
   } catch (err) {
     resetTurnstileWidget();
@@ -1035,7 +1197,7 @@ async function handleLogout() {
 }
 
 // =========================================================================
-// 5. FENÊTRE « MON PROFIL » & HOMOGÉNÉITÉ DES COORDONNÉES EN BASE
+// 6. FENÊTRE « MON PROFIL » (CODE POSTAL AFFICHÉ, INSEE CACHÉ) & HOMOGÉNÉITÉ
 // =========================================================================
 function attachEmailHomogeneityWatcher() {
   if (profileHomogeneityWatcherBound || !supabaseClient) return;
@@ -1134,7 +1296,6 @@ function ensureMyProfileModalInjected() {
             class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
         </div>
 
-        <!-- Option réservée Admin & Master : récapitulatif matinal Gmail de 08h00 -->
         <div id="profile-admin-digest-box" class="hidden rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2">
           <div id="profile-admin-projects-info" class="text-[11px] text-amber-950 font-semibold"></div>
           <label class="flex items-start gap-2 cursor-pointer text-[11px] text-amber-900 font-medium leading-snug pt-1 border-t border-amber-200/70">
@@ -1164,8 +1325,8 @@ function ensureMyProfileModalInjected() {
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div class="relative">
-              <input id="profile-new-password" type="password" minlength="6" autocomplete="new-password"
-                placeholder="Nouveau (6 car. min.)"
+              <input id="profile-new-password" type="password" minlength="8" autocomplete="new-password"
+                placeholder="Nouveau (8 car. min.)"
                 class="w-full pl-3 pr-8 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
               <button id="btn-toggle-profile-pwd" type="button" title="Afficher / masquer"
                 class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
@@ -1173,7 +1334,7 @@ function ensureMyProfileModalInjected() {
               </button>
             </div>
             <div>
-              <input id="profile-confirm-password" type="password" minlength="6" autocomplete="new-password"
+              <input id="profile-confirm-password" type="password" minlength="8" autocomplete="new-password"
                 placeholder="Confirmer le mot de passe"
                 class="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-slate-800 outline-none" />
             </div>
@@ -1231,15 +1392,15 @@ function ensureMyProfileModalInjected() {
       }
       comList.innerHTML = '';
       communes.forEach((c) => {
-        const cp = Array.isArray(c.codesPostaux) && c.codesPostaux.length > 0 ? c.codesPostaux[0] : '';
+        const cp = extractPrimaryPostalCode(c, c.code);
         const li = document.createElement('li');
         li.className = 'px-2.5 py-1.5 hover:bg-emerald-50 cursor-pointer flex items-center justify-between gap-2';
         li.innerHTML = `
           <span class="font-semibold text-slate-800 truncate">${escapeHtml(c.nom)}</span>
-          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp)} · ${escapeHtml(c.code)}</span>
+          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp || '—')}</span>
         `;
         li.addEventListener('click', () => {
-          comInput.value = c.nom;
+          comInput.value = formatCommuneWithCp(c.nom, cp, c.code);
           if (comInsee) comInsee.value = c.code;
           comList.classList.add('hidden');
         });
@@ -1315,11 +1476,25 @@ function openMyProfileModal() {
     if (digestChk) digestChk.checked = currentProfil?.receive_daily_digest !== false;
   }
 
+  const savedCom = String(currentProfil?.commune || meta.commune || '').trim();
+  const savedInsee = String(currentProfil?.commune_insee || meta.commune_insee || '').trim().toUpperCase();
+  const comEl = document.getElementById('profile-commune');
+  const inseeEl = document.getElementById('profile-commune-insee');
+
   document.getElementById('profile-prenom').value = String(currentProfil?.prenom || meta.prenom || '').trim();
   document.getElementById('profile-nom').value = String(currentProfil?.nom || meta.nom || '').trim();
   document.getElementById('profile-telephone').value = String(currentProfil?.telephone || meta.telephone || '').trim();
-  document.getElementById('profile-commune').value = String(currentProfil?.commune || meta.commune || '').trim();
-  document.getElementById('profile-commune-insee').value = String(currentProfil?.commune_insee || meta.commune_insee || '').trim();
+  if (inseeEl) inseeEl.value = savedInsee;
+  if (comEl) {
+    comEl.value = formatCommuneWithCp(savedCom, '', savedInsee);
+    if (savedCom && savedInsee && !getCachedPostalCode(savedInsee)) {
+      resolvePostalCodeByInsee(savedInsee).then((cp) => {
+        if (cp && inseeEl.value === savedInsee && comEl.value === stripTrailingCodeInParens(savedCom)) {
+          comEl.value = formatCommuneWithCp(savedCom, cp, savedInsee);
+        }
+      });
+    }
+  }
   document.getElementById('profile-exploitation').value = String(currentProfil?.exploitation || meta.exploitation || '').trim();
   document.getElementById('profile-email').value = String(currentUser.email || currentProfil?.email || '').trim();
   document.getElementById('profile-commune-suggestions')?.classList.add('hidden');
@@ -1370,8 +1545,8 @@ async function handleMyProfileSubmit(e) {
   }
 
   if (newPassword || confirmPassword) {
-    if (newPassword.length < 6) {
-      setMyProfileFeedback('Le nouveau mot de passe doit contenir au moins 6 caractères.', 'error');
+    if (newPassword.length < 8) {
+      setMyProfileFeedback('Le nouveau mot de passe doit contenir au moins 8 caractères.', 'error');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1380,20 +1555,20 @@ async function handleMyProfileSubmit(e) {
     }
   }
 
-  let communeNom = communeRaw;
+  let communeNom = stripTrailingCodeInParens(communeRaw);
   let communeInsee = communeInseeHidden;
   if (communeRaw) {
     try {
       const resolved = await resolveCommuneInsee(communeRaw, communeInseeHidden);
       if (resolved?.code) {
-        communeNom = String(resolved.nom || communeRaw).replace(/\s*\([^)]*\)\s*$/, '').trim();
+        communeNom = stripTrailingCodeInParens(resolved.nom || communeRaw);
         communeInsee = resolved.code;
       }
     } catch (_) { /* conserve la saisie */ }
   }
 
   const emailChanged = requestedEmail !== currentEmail;
-  const passwordChanged = newPassword.length >= 6;
+  const passwordChanged = newPassword.length >= 8;
   const saveBtn = document.getElementById('btn-profile-save');
   if (saveBtn) saveBtn.disabled = true;
   setMyProfileFeedback('');
@@ -1415,13 +1590,13 @@ async function handleMyProfileSubmit(e) {
 
     const { data: authData, error: authErr } = await supabaseClient.auth.updateUser(
       authPayload,
-      emailChanged ? { emailRedirectTo: getAppBaseUrl() } : undefined
+      emailChanged ? { emailRedirectTo: getAuthRedirectUrl() } : undefined
     );
 
     if (authErr) {
       const errStr = `${authErr.code || ''} ${authErr.message || ''}`;
       if (/already registered|already exists|email_exists|duplicate/i.test(errStr)) {
-        setMyProfileFeedback('Cette adresse e-mail est déjà utilisée par un autre compte.', 'error');
+        setMyProfileFeedback('Cette adresse e-mail ne peut pas être utilisée.', 'error');
         return;
       }
       throw authErr;
@@ -1507,7 +1682,7 @@ async function handleMyProfileSubmit(e) {
 }
 
 // =========================================================================
-// 6. ÉDITEUR DE PROJETS (ADMIN/MASTER) & ATTRIBUTION DES DROITS (MASTER)
+// 7. ÉDITEUR DE PROJETS (ADMIN/MASTER) & ATTRIBUTION DES DROITS (MASTER)
 // =========================================================================
 function getEditableProjectsForCurrentUser() {
   if (isMaster()) return [...projectsCatalog];
@@ -1529,7 +1704,6 @@ function ensureProjectAdminModalInjected() {
   wrap.className = 'hidden fixed inset-0 z-[2440] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto select-text';
   wrap.innerHTML = `
     <div class="w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh]">
-      <!-- En-tête -->
       <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="w-8 h-8 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
@@ -1546,7 +1720,6 @@ function ensureProjectAdminModalInjected() {
         </button>
       </div>
 
-      <!-- Onglets : Éditeur de Projet / Gestion des Rôles (Master) -->
       <div class="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
         <div class="flex items-center gap-1 pb-2">
           <button type="button" id="tab-btn-proj-editor"
@@ -1568,16 +1741,13 @@ function ensureProjectAdminModalInjected() {
         </button>
       </div>
 
-      <!-- =============================================================== -->
       <!-- ONGLET 1 : FORMULAIRE ÉDITEUR DE PROJET -->
-      <!-- =============================================================== -->
       <form id="form-project-editor" class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
         <div id="proj-ed-empty-rights" class="hidden rounded-xl bg-amber-50 border border-amber-300 p-4 text-amber-950">
           Aucun projet ne vous est encore rattaché en édition. Contactez le compte <strong>Master</strong> pour qu'il coche vos secteurs dans l'onglet <em>Droits &amp; Comptes Équipe</em>.
         </div>
 
         <div id="proj-ed-fields-wrap" class="space-y-4">
-          <!-- Sélecteur du projet à modifier -->
           <div id="proj-ed-picker-row" class="rounded-xl bg-slate-100 border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
             <label for="proj-ed-select" class="font-extrabold text-slate-800">Projet sélectionné :</label>
             <select id="proj-ed-select" class="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-bold text-slate-900 outline-none"></select>
@@ -1590,7 +1760,6 @@ function ensureProjectAdminModalInjected() {
             </button>
           </div>
 
-          <!-- Identité, Région, Thème, État -->
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div class="sm:col-span-5">
               <label for="proj-ed-nom" class="block font-bold text-slate-700 mb-1">Nom du projet <span class="text-emerald-600">*</span></label>
@@ -1640,7 +1809,7 @@ function ensureProjectAdminModalInjected() {
             <div class="sm:col-span-6 flex items-end">
               <label class="w-full flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer font-semibold text-slate-700">
                 <input id="proj-ed-drone" type="checkbox" checked class="rounded text-sky-600" />
-                <span>Activer la Carte UAS (IGN / DGAC) et le statut rouge Drone</span>
+                <span>Activer la Carte UAS (IGN / DGAC), NOTAM et Zones rouges</span>
               </label>
             </div>
           </div>
@@ -1651,21 +1820,28 @@ function ensureProjectAdminModalInjected() {
               class="w-full px-3 py-2 rounded-lg border border-slate-300 outline-none resize-y"></textarea>
           </div>
 
-          <!-- Raccourcis de zooms rapides -->
+          <!-- Raccourcis de zooms rapides (Code Postal affiché, zéro window.prompt) -->
           <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-extrabold text-slate-800"><i class="fa-solid fa-bolt text-amber-500 mr-1"></i>Raccourcis de zooms rapides (barre haute &amp; cadastre)</span>
-              <button type="button" id="btn-proj-ed-qz-from-map"
-                class="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-sky-50 text-[11px] font-bold text-slate-700">
-                + Ajouter la vue carte actuelle
-              </button>
             </div>
-            <div class="relative flex items-center gap-2">
-              <input id="proj-ed-qz-commune-input" type="text" autocomplete="off"
-                placeholder="Rechercher une commune à ajouter en raccourci (nom ou code postal)…"
-                class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white outline-none" />
-              <ul id="proj-ed-qz-suggestions"
-                class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto shadow-lg"></ul>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <div class="sm:col-span-6 relative">
+                <input id="proj-ed-qz-commune-input" type="text" autocomplete="off"
+                  placeholder="Ajouter une commune (nom ou code postal)…"
+                  class="w-full px-3 py-1.5 rounded-lg border border-slate-300 bg-white outline-none" />
+                <ul id="proj-ed-qz-suggestions"
+                  class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-40 overflow-y-auto shadow-lg"></ul>
+              </div>
+              <div class="sm:col-span-6 flex items-center gap-1.5">
+                <input id="proj-ed-qz-map-label" type="text" autocomplete="off"
+                  placeholder="Nom vue libre (ex : Massif Nord)"
+                  class="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] outline-none" />
+                <button type="button" id="btn-proj-ed-qz-from-map"
+                  class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-sky-50 text-[11px] font-bold text-slate-700 shrink-0">
+                  + Vue carte
+                </button>
+              </div>
             </div>
             <div id="proj-ed-qz-list" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
           </div>
@@ -1682,7 +1858,7 @@ function ensureProjectAdminModalInjected() {
 
             <select id="proj-ed-perim-type" class="w-full px-3 py-2 rounded-lg border border-sky-300 bg-white font-bold text-slate-900 outline-none">
               <option value="couloir">1. Couloir / Axe tampon en km (modèle Carbonne &amp; Camargue)</option>
-              <option value="communes">2. Enveloppe communale INSEE ou Polygone GeoJSON libre</option>
+              <option value="communes">2. Enveloppe communale ou Polygone GeoJSON libre</option>
               <option value="aucun">3. Sans périmètre dessiné — Vue carte ou Référence cadastrale (idéal Forêt post-incendie)</option>
             </select>
 
@@ -1698,7 +1874,7 @@ function ensureProjectAdminModalInjected() {
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div class="sm:col-span-2 relative">
                   <input id="proj-ed-axis-commune" type="text" autocomplete="off"
-                    placeholder="Ajouter une commune jalon à l'axe (ex : Montbernard, Arles…)"
+                    placeholder="Ajouter une commune jalon (nom ou code postal)…"
                     class="w-full px-3 py-1.5 rounded-lg border border-slate-300 outline-none" />
                   <ul id="proj-ed-axis-suggestions"
                     class="hidden absolute left-0 right-0 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-36 overflow-y-auto shadow-lg"></ul>
@@ -1718,11 +1894,11 @@ function ensureProjectAdminModalInjected() {
             <div id="proj-ed-perim-panel-communes" class="hidden space-y-2.5 bg-white rounded-xl border border-slate-200 p-3">
               <div class="relative flex flex-wrap items-center gap-2">
                 <input id="proj-ed-env-commune" type="text" autocomplete="off"
-                  placeholder="Rechercher des communes INSEE à fusionner…"
+                  placeholder="Rechercher des communes à fusionner (nom ou code postal)…"
                   class="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-slate-300 outline-none" />
                 <button type="button" id="btn-proj-ed-build-envelope"
                   class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold">
-                  Assembler les contours INSEE
+                  Assembler les contours
                 </button>
                 <ul id="proj-ed-env-suggestions"
                   class="hidden absolute left-0 right-44 top-full mt-1 z-40 rounded-lg border border-slate-200 bg-white divide-y divide-slate-100 max-h-36 overflow-y-auto shadow-lg"></ul>
@@ -1748,10 +1924,9 @@ function ensureProjectAdminModalInjected() {
                 </button>
               </div>
 
-              <!-- Centrage par commune ou référence cadastrale -->
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5 pt-1">
                 <div class="sm:col-span-5 relative">
-                  <input id="proj-ed-cad-commune" type="text" autocomplete="off" placeholder="Centrer sur commune ou INSEE…"
+                  <input id="proj-ed-cad-commune" type="text" autocomplete="off" placeholder="Centrer sur commune ou code postal…"
                     class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-[11px] outline-none" />
                   <input id="proj-ed-cad-insee" type="hidden" value="" />
                   <ul id="proj-ed-cad-suggestions"
@@ -1787,7 +1962,6 @@ function ensureProjectAdminModalInjected() {
             </div>
           </div>
 
-          <!-- Actions pied de formulaire -->
           <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <button type="button" id="btn-proj-ed-archive"
               class="hidden px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-600 text-red-700 hover:text-white font-bold transition">
@@ -1808,12 +1982,10 @@ function ensureProjectAdminModalInjected() {
         </div>
       </form>
 
-      <!-- =============================================================== -->
       <!-- ONGLET 2 : GESTION DES RÔLES & PROJETS AUTORISÉS (MASTER SEUL) -->
-      <!-- =============================================================== -->
       <div id="panel-project-roles" class="hidden flex-1 overflow-y-auto p-5 space-y-3.5 text-xs bg-slate-50/60">
         <div class="rounded-xl bg-purple-50 border border-purple-200 p-3 text-[11px] text-purple-950 leading-snug">
-          <strong>Gestion Master des habilitations :</strong> promouvez un compte inscrit au rôle <strong>Admin</strong> en cochant ses <code>projets_autorises</code>, ou au rôle <strong>Master</strong> (accès national complet). Les demandes d'adhésion de 08h00 leur seront routées automatiquement selon ces droits.
+          <strong>Gestion Master des habilitations :</strong> promouvez un compte inscrit au rôle <strong>Admin</strong> en cochant ses <code>projets_autorises</code>, ou au rôle <strong>Master</strong> (accès national complet). Les adresses finissant par <code>@casdar.test</code> sont exclues automatiquement du récapitulatif de 08h00.
         </div>
 
         <div class="flex items-center gap-2">
@@ -1831,7 +2003,6 @@ function ensureProjectAdminModalInjected() {
   `;
   root.appendChild(wrap);
 
-  // Remplissage liste des régions normalisées
   const regSel = document.getElementById('proj-ed-region');
   if (regSel) {
     regSel.innerHTML = FRENCH_REGIONS.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('');
@@ -1861,16 +2032,16 @@ function attachCommuneAutocompleteInput(inputId, listId, onPickCallback) {
       }
       listEl.innerHTML = '';
       communes.slice(0, 8).forEach((c) => {
-        const cp = Array.isArray(c.codesPostaux) && c.codesPostaux[0] ? c.codesPostaux[0] : '';
+        const cp = extractPrimaryPostalCode(c, c.code);
         const li = document.createElement('li');
         li.className = 'px-2.5 py-1.5 hover:bg-sky-50 cursor-pointer flex items-center justify-between gap-2 text-xs';
         li.innerHTML = `
           <span class="font-semibold text-slate-800 truncate">${escapeHtml(c.nom)}</span>
-          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp)} · INSEE ${escapeHtml(c.code)}</span>
+          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp || '—')}</span>
         `;
         li.addEventListener('click', () => {
           listEl.classList.add('hidden');
-          onPickCallback(c);
+          onPickCallback(c, cp);
         });
         listEl.appendChild(li);
       });
@@ -1880,28 +2051,39 @@ function attachCommuneAutocompleteInput(inputId, listId, onPickCallback) {
 }
 
 function renderProjEditorDraftChips() {
-  // 1. Zooms rapides
   const qzBox = document.getElementById('proj-ed-qz-list');
   if (qzBox) {
     if (projEditorDraft.quickZooms.length === 0) {
       qzBox.innerHTML = '<span class="text-[11px] text-slate-400 italic">Aucun raccourci défini.</span>';
     } else {
-      qzBox.innerHTML = projEditorDraft.quickZooms.map((qz, idx) => `
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-[11px] font-bold text-slate-800">
-          <span>${escapeHtml(qz.label)}${qz.insee ? ` (${escapeHtml(qz.insee)})` : ''} · z${Number(qz.zoom) || 13}</span>
-          <button type="button" data-qz-del="${idx}" class="text-slate-400 hover:text-red-600"><i class="fa-solid fa-xmark"></i></button>
-        </span>
-      `).join('');
+      qzBox.innerHTML = projEditorDraft.quickZooms.map((qz, idx) => {
+        const cp = qz.insee ? extractPrimaryPostalCode(qz.cp || '', qz.insee) : '';
+        const cpPart = cp ? ` (${cp})` : '';
+        return `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-[11px] font-bold text-slate-800">
+            <span>${escapeHtml(qz.label)}${escapeHtml(cpPart)} · z${Number(qz.zoom) || 13}</span>
+            <button type="button" data-qz-del="${idx}" class="text-slate-400 hover:text-red-600"><i class="fa-solid fa-xmark"></i></button>
+          </span>
+        `;
+      }).join('');
       qzBox.querySelectorAll('[data-qz-del]').forEach((b) => {
         b.addEventListener('click', () => {
           projEditorDraft.quickZooms.splice(Number(b.getAttribute('data-qz-del')), 1);
           renderProjEditorDraftChips();
         });
       });
+
+      const missingQz = projEditorDraft.quickZooms.filter((q) => q.insee && !extractPrimaryPostalCode(q.cp || '', q.insee));
+      if (missingQz.length > 0) {
+        Promise.allSettled(missingQz.map((q) => resolvePostalCodeByInsee(q.insee))).then(() => {
+          if (!document.getElementById('modal-project-admin')?.classList.contains('hidden')) {
+            renderProjEditorDraftChips();
+          }
+        });
+      }
     }
   }
 
-  // 2. Points de l'axe Couloir
   const axisBox = document.getElementById('proj-ed-axis-list');
   if (axisBox) {
     if (projEditorDraft.axisWaypoints.length === 0) {
@@ -1923,21 +2105,32 @@ function renderProjEditorDraftChips() {
     }
   }
 
-  // 3. Communes de l'enveloppe INSEE
   const envBox = document.getElementById('proj-ed-env-list');
   if (envBox) {
-    envBox.innerHTML = projEditorDraft.communeEnvelopeList.map((c, idx) => `
-      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-300 text-[11px] font-bold text-sky-950">
-        <span>${escapeHtml(c.nom)} (${escapeHtml(c.code)})</span>
-        <button type="button" data-env-del="${idx}" class="text-sky-700 hover:text-red-600"><i class="fa-solid fa-xmark"></i></button>
-      </span>
-    `).join('');
+    envBox.innerHTML = projEditorDraft.communeEnvelopeList.map((c, idx) => {
+      const cp = extractPrimaryPostalCode(c.cp || '', c.code);
+      return `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-50 border border-sky-300 text-[11px] font-bold text-sky-950">
+          <span>${escapeHtml(formatCommuneWithCp(c.nom, cp, c.code))}</span>
+          <button type="button" data-env-del="${idx}" class="text-sky-700 hover:text-red-600"><i class="fa-solid fa-xmark"></i></button>
+        </span>
+      `;
+    }).join('');
     envBox.querySelectorAll('[data-env-del]').forEach((b) => {
       b.addEventListener('click', () => {
         projEditorDraft.communeEnvelopeList.splice(Number(b.getAttribute('data-env-del')), 1);
         renderProjEditorDraftChips();
       });
     });
+
+    const missingEnv = projEditorDraft.communeEnvelopeList.filter((c) => c.code && !extractPrimaryPostalCode(c.cp || '', c.code));
+    if (missingEnv.length > 0) {
+      Promise.allSettled(missingEnv.map((c) => resolvePostalCodeByInsee(c.code))).then(() => {
+        if (!document.getElementById('modal-project-admin')?.classList.contains('hidden')) {
+          renderProjEditorDraftChips();
+        }
+      });
+    }
   }
 
   const polyStatus = document.getElementById('proj-ed-poly-status');
@@ -2087,6 +2280,7 @@ function bindProjectEditorEvents() {
     }
     if (isRoles) refreshMasterRolesDirectory();
   };
+  projectAdminTabSwitcher = switchAdminTab;
 
   document.getElementById('tab-btn-proj-editor')?.addEventListener('click', () => switchAdminTab('editor'));
   document.getElementById('tab-btn-proj-roles')?.addEventListener('click', () => switchAdminTab('roles'));
@@ -2118,8 +2312,7 @@ function bindProjectEditorEvents() {
   document.getElementById('proj-ed-perim-type')?.addEventListener('change', syncPerimeterPanelsVisibility);
   document.getElementById('proj-ed-axis-width')?.addEventListener('input', recomputeDraftCouloirFraming);
 
-  // Raccourcis de zooms rapides : ajout par commune GeoAPI ou vue carte
-  attachCommuneAutocompleteInput('proj-ed-qz-commune-input', 'proj-ed-qz-suggestions', (c) => {
+  attachCommuneAutocompleteInput('proj-ed-qz-commune-input', 'proj-ed-qz-suggestions', (c, cp) => {
     document.getElementById('proj-ed-qz-commune-input').value = '';
     const coords = c?.centre?.coordinates;
     if (!Array.isArray(coords) || coords.length < 2) return;
@@ -2130,9 +2323,9 @@ function bindProjectEditorEvents() {
         label: c.nom,
         center: [Math.round(coords[1] * 10000) / 10000, Math.round(coords[0] * 10000) / 10000],
         zoom: 13,
-        insee: c.code
+        insee: c.code,
+        cp: cp || ''
       });
-      // Pré-remplir le sous-titre s'il est vide
       const subEl = document.getElementById('proj-ed-soustitre');
       if (subEl && !subEl.value.trim()) {
         subEl.value = projEditorDraft.quickZooms.map((q) => q.label).join(' · ');
@@ -2143,8 +2336,13 @@ function bindProjectEditorEvents() {
 
   document.getElementById('btn-proj-ed-qz-from-map')?.addEventListener('click', () => {
     if (!map) return;
-    const label = (window.prompt('Nom du raccourci de zoom (ex : Massif Nord, Zone Sud…) :') || '').trim();
-    if (!label) return;
+    const lblInput = document.getElementById('proj-ed-qz-map-label');
+    const label = (lblInput?.value || '').trim();
+    if (!label) {
+      showToast('Saisissez un nom pour ce raccourci (ex : Massif Nord) puis cliquez « + Vue carte ».', 'warning', 3200);
+      lblInput?.focus();
+      return;
+    }
     const c = map.getCenter();
     projEditorDraft.quickZooms.push({
       key: slugifyProjectName(label).replace(/-/g, ''),
@@ -2152,10 +2350,10 @@ function bindProjectEditorEvents() {
       center: [Math.round(c.lat * 10000) / 10000, Math.round(c.lng * 10000) / 10000],
       zoom: map.getZoom()
     });
+    if (lblInput) lblInput.value = '';
     renderProjEditorDraftChips();
   });
 
-  // Mode 1 Couloir : ajout commune jalon ou reprise de l'axe carte
   attachCommuneAutocompleteInput('proj-ed-axis-commune', 'proj-ed-axis-suggestions', (c) => {
     document.getElementById('proj-ed-axis-commune').value = '';
     const coords = c?.centre?.coordinates;
@@ -2185,11 +2383,10 @@ function bindProjectEditorEvents() {
     showToast('Tracé et rayon du couloir repris depuis la carte.', 'success');
   });
 
-  // Mode 2 Enveloppe communale INSEE ou fichier GeoJSON
-  attachCommuneAutocompleteInput('proj-ed-env-commune', 'proj-ed-env-suggestions', (c) => {
+  attachCommuneAutocompleteInput('proj-ed-env-commune', 'proj-ed-env-suggestions', (c, cp) => {
     document.getElementById('proj-ed-env-commune').value = '';
     if (!projEditorDraft.communeEnvelopeList.some((x) => x.code === c.code)) {
-      projEditorDraft.communeEnvelopeList.push({ code: c.code, nom: c.nom });
+      projEditorDraft.communeEnvelopeList.push({ code: c.code, nom: c.nom, cp: cp || '' });
       renderProjEditorDraftChips();
     }
   });
@@ -2202,7 +2399,7 @@ function bindProjectEditorEvents() {
     const codes = projEditorDraft.communeEnvelopeList.map((c) => c.code);
     const geom = await buildCommunesEnvelopeGeojson(codes);
     if (!geom) {
-      showToast("Impossible d'assembler les contours communaux INSEE.", 'error');
+      showToast("Impossible d'assembler les contours communaux.", 'error');
       return;
     }
     projEditorDraft.polygonGeojson = geom;
@@ -2214,6 +2411,11 @@ function bindProjectEditorEvents() {
   document.getElementById('proj-ed-poly-file')?.addEventListener('change', async (ev) => {
     const file = ev.target.files?.[0];
     if (!file) return;
+    if (file.size > MAX_IMPORT_JSON_BYTES) {
+      showToast('Fichier GeoJSON trop volumineux (max. 25 Mo).', 'error');
+      ev.target.value = '';
+      return;
+    }
     try {
       const parsed = JSON.parse(await file.text());
       const pure = extractPureGeometry(parsed);
@@ -2227,7 +2429,6 @@ function bindProjectEditorEvents() {
     }
   });
 
-  // Mode 3 & général : Utiliser la vue actuelle de la carte ou Cadrer sur commune / référence cadastrale
   document.getElementById('btn-proj-ed-use-map-view')?.addEventListener('click', () => {
     if (!map) return;
     const c = map.getCenter();
@@ -2243,8 +2444,8 @@ function bindProjectEditorEvents() {
     showToast(`Vue actuelle capturée (Lat ${c.lat.toFixed(4)}, Lng ${c.lng.toFixed(4)}, Zoom ${z}).`, 'success');
   });
 
-  attachCommuneAutocompleteInput('proj-ed-cad-commune', 'proj-ed-cad-suggestions', (c) => {
-    document.getElementById('proj-ed-cad-commune').value = `${c.nom} (${c.code})`;
+  attachCommuneAutocompleteInput('proj-ed-cad-commune', 'proj-ed-cad-suggestions', (c, cp) => {
+    document.getElementById('proj-ed-cad-commune').value = formatCommuneWithCp(c.nom, cp, c.code);
     document.getElementById('proj-ed-cad-insee').value = c.code;
   });
 
@@ -2255,7 +2456,7 @@ function bindProjectEditorEvents() {
     const num = formatCadastreNumero(document.getElementById('proj-ed-cad-numero')?.value || '');
 
     if (!comRaw) {
-      showToast('Indiquez une commune ou un code INSEE pour centrer le projet.', 'warning');
+      showToast('Indiquez une commune ou un code postal pour centrer le projet.', 'warning');
       return;
     }
 
@@ -2266,13 +2467,14 @@ function bindProjectEditorEvents() {
         return;
       }
 
+      const displayCom = formatCommuneWithCp(resolved.nom, resolved.cp, resolved.code);
       if (sec && num) {
         const url = `https://apicarto.ign.fr/api/cadastre/parcelle?code_insee=${encodeURIComponent(resolved.code)}&section=${encodeURIComponent(sec)}&numero=${encodeURIComponent(num)}`;
         const resp = await fetch(url);
         const fc = resp.ok ? await resp.json() : null;
         const feat = fc?.features?.[0];
         if (!feat) {
-          showToast(`Parcelle ${sec} ${num} introuvable sur ${resolved.nom}.`, 'warning');
+          showToast(`Parcelle ${sec} ${num} introuvable sur ${displayCom}.`, 'warning');
           return;
         }
         const center = getGeometryCenterLatLng(feat);
@@ -2284,7 +2486,7 @@ function bindProjectEditorEvents() {
             [center.lat - 0.015, center.lng - 0.02],
             [center.lat + 0.015, center.lng + 0.02]
           ];
-          showToast(`Cadrage centré sur ${resolved.nom} ${sec} ${num}.`, 'success');
+          showToast(`Cadrage centré sur ${displayCom} ${sec} ${num}.`, 'success');
           return;
         }
       }
@@ -2293,17 +2495,15 @@ function bindProjectEditorEvents() {
       if (comData?.contour) {
         applyGeometryFramingToEditorInputs(comData.contour);
         document.getElementById('proj-ed-zoom').value = '13';
-        showToast(`Cadrage ajusté sur la commune de ${resolved.nom}.`, 'success');
+        showToast(`Cadrage ajusté sur la commune de ${displayCom}.`, 'success');
       }
     } catch (err) {
       showToast(`Erreur de localisation : ${err.message}`, 'error');
     }
   });
 
-  // Sauvegarde du projet dans Supabase
   document.getElementById('form-project-editor')?.addEventListener('submit', handleSaveProjectEditor);
 
-  // Archivage d'un projet (Master uniquement)
   document.getElementById('btn-proj-ed-archive')?.addEventListener('click', async () => {
     if (!isMaster() || projEditorDraft.isNew || !projEditorDraft.originalSlug) return;
     const slug = projEditorDraft.originalSlug;
@@ -2330,7 +2530,6 @@ function bindProjectEditorEvents() {
     showToast('Projet archivé.', 'info');
   });
 
-  // Recherche dans l'onglet Master des rôles
   document.getElementById('roles-mgr-search')?.addEventListener('input', renderMasterRolesList);
   document.getElementById('btn-roles-mgr-refresh')?.addEventListener('click', refreshMasterRolesDirectory);
 }
@@ -2360,8 +2559,12 @@ async function handleSaveProjectEditor(ev) {
   const centerLng = parseFloat(document.getElementById('proj-ed-lng')?.value || '1.13');
   const zoom = Math.max(5, Math.min(19, parseInt(document.getElementById('proj-ed-zoom')?.value || '11', 10) || 11));
 
-  if (!nom || !slug) {
-    showToast('Veuillez renseigner le nom et l’identifiant du projet.', 'warning');
+  if (!nom || !slug || !isValidProjectSlug(slug)) {
+    showToast('Veuillez renseigner un nom et un identifiant URL valide (minuscules, chiffres et tirets).', 'warning');
+    return;
+  }
+  if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng) || Math.abs(centerLat) > 90 || Math.abs(centerLng) > 180) {
+    showToast('Coordonnées GPS du centre invalides.', 'warning');
     return;
   }
   if (!isNew && !canAdminProject(slug)) {
@@ -2394,7 +2597,7 @@ async function handleSaveProjectEditor(ev) {
       if (projEditorDraft.polygonGeojson) applyGeometryFramingToEditorInputs(projEditorDraft.polygonGeojson);
     }
     if (!projEditorDraft.polygonGeojson) {
-      showToast('Assemblez au moins une commune INSEE ou chargez un polygone GeoJSON.', 'warning');
+      showToast('Assemblez au moins une commune ou chargez un polygone GeoJSON.', 'warning');
       return;
     }
     perimetreConfig = {
@@ -2446,7 +2649,6 @@ async function handleSaveProjectEditor(ev) {
     const { error } = await query;
     if (error) throw error;
 
-    // Synchroniser le couloir par défaut dans couloirs_sauvegardes si mode couloir
     if (perimetreType === 'couloir' && Array.isArray(perimetreConfig.axisLngLat)) {
       const { data: defSave } = await supabaseClient
         .from('couloirs_sauvegardes')
@@ -2500,11 +2702,21 @@ async function refreshMasterRolesDirectory() {
   try {
     const { data, error } = await supabaseClient
       .from('profils')
-      .select('*')
+      .select(PROFILS_SAFE_COLUMNS)
       .order('created_at', { ascending: true });
     if (error) throw error;
     allProfilesDirectoryCache = Array.isArray(data) ? data : [];
     adminMembersList = allProfilesDirectoryCache.filter((r) => r && r.user_id);
+
+    const missingCpCodes = Array.from(new Set(
+      allProfilesDirectoryCache
+        .map((u) => String(u.commune_insee || '').trim().toUpperCase())
+        .filter((code) => /^\d{2}[0-9AB]\d{2}$/.test(code) && !getCachedPostalCode(code))
+    ));
+    if (missingCpCodes.length > 0) {
+      await Promise.allSettled(missingCpCodes.map((code) => resolvePostalCodeByInsee(code)));
+    }
+
     renderMasterRolesList();
   } catch (err) {
     if (listEl) {
@@ -2523,7 +2735,8 @@ function renderMasterRolesList() {
   const sorted = [...allProfilesDirectoryCache]
     .filter((u) => {
       if (!q) return true;
-      const hay = normalizeSearchText(`${u.prenom || ''} ${u.nom || ''} ${u.email || ''} ${u.commune || ''} ${u.role || ''}`);
+      const comDisp = formatCommuneWithCp(u.commune, '', u.commune_insee);
+      const hay = normalizeSearchText(`${u.prenom || ''} ${u.nom || ''} ${u.email || ''} ${comDisp} ${u.role || ''}`);
       return hay.includes(q);
     })
     .sort((a, b) => (roleRank[a.role] ?? 9) - (roleRank[b.role] ?? 9));
@@ -2534,10 +2747,14 @@ function renderMasterRolesList() {
   }
 
   listEl.innerHTML = sorted.map((u) => {
-    const uid = u.user_id;
+    const uid = String(u.user_id || '');
     const isSelf = uid === currentUser?.id;
     const fullName = [u.prenom, u.nom].filter(Boolean).join(' ').trim() || 'Sans nom';
     const allowedSet = new Set(Array.isArray(u.projets_autorises) ? u.projets_autorises : []);
+    const comDisp = u.commune ? formatCommuneWithCp(u.commune, '', u.commune_insee) : '';
+    const testBadge = isTestEmail(u.email)
+      ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold uppercase" title="Exclu du rapport quotidien de 08h00">Test</span>'
+      : '';
 
     return `
       <div data-role-card="${escapeHtml(uid)}" class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
@@ -2546,11 +2763,12 @@ function renderMasterRolesList() {
             <p class="font-extrabold text-slate-900 truncate">
               ${escapeHtml(fullName)}
               ${isSelf ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 text-[10px]">Vous</span>' : ''}
+              ${testBadge}
             </p>
             <p class="text-[11px] text-slate-500 truncate">
               ${escapeHtml(u.email || '—')}
               ${u.telephone ? ` · ${escapeHtml(u.telephone)}` : ''}
-              ${u.commune ? ` · ${escapeHtml(u.commune)}` : ''}
+              ${comDisp ? ` · ${escapeHtml(comDisp)}` : ''}
             </p>
           </div>
 
@@ -2587,20 +2805,23 @@ function renderMasterRolesList() {
   listEl.querySelectorAll('[data-role-select]').forEach((sel) => {
     sel.addEventListener('change', () => {
       const uid = sel.getAttribute('data-role-select');
-      const wrap = listEl.querySelector(`[data-role-projects-wrap="${uid}"]`);
+      const card = sel.closest('[data-role-card]');
+      const wrap = card?.querySelector('[data-role-projects-wrap]');
       wrap?.classList.toggle('hidden', sel.value !== 'admin');
     });
   });
 
   listEl.querySelectorAll('[data-role-save]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!isMaster()) return;
       const uid = btn.getAttribute('data-role-save');
-      const sel = listEl.querySelector(`[data-role-select="${uid}"]`);
+      const card = btn.closest('[data-role-card]');
+      const sel = card?.querySelector('[data-role-select]');
       if (!uid || !sel) return;
 
       const newRole = sel.value;
       const checkedSlugs = newRole === 'admin'
-        ? Array.from(listEl.querySelectorAll(`input[data-role-proj-chk="${uid}"]:checked`)).map((c) => c.value)
+        ? Array.from(card.querySelectorAll('input[data-role-proj-chk]:checked')).map((c) => c.value)
         : [];
 
       btn.disabled = true;
@@ -2643,9 +2864,12 @@ window.openProjectAdminModal = async function openProjectAdminModal(modeOrSlug =
     newProjBtn.classList.toggle('inline-flex', master);
   }
 
-  // Remettre l'onglet Éditeur actif par défaut
-  document.getElementById('form-project-editor')?.classList.remove('hidden');
-  document.getElementById('panel-project-roles')?.classList.add('hidden');
+  if (typeof projectAdminTabSwitcher === 'function') {
+    projectAdminTabSwitcher('editor');
+  } else {
+    document.getElementById('form-project-editor')?.classList.remove('hidden');
+    document.getElementById('panel-project-roles')?.classList.add('hidden');
+  }
 
   const editableList = getEditableProjectsForCurrentUser();
   const emptyRights = document.getElementById('proj-ed-empty-rights');
@@ -2683,15 +2907,24 @@ window.openProjectAdminModal = async function openProjectAdminModal(modeOrSlug =
 };
 
 // =========================================================================
-// 7. CONFIGURATION SUPABASE DE SECOURS & ÉCOUTEURS DU MODULE 03
+// 8. ÉCOUTEURS DU MODULE 03 (AVEC BOUTONS MOBILES SYNTHÈSE & PROJETS)
 // =========================================================================
 function initModule03AuthAndRoles() {
-  // Boutons Barre Haute
   document.getElementById('btn-login-adherent')?.addEventListener('click', () => openAuthModal('adherent', 'login'));
   document.getElementById('btn-login-equipe')?.addEventListener('click', () => openAuthModal('equipe', 'login'));
   document.getElementById('btn-logout')?.addEventListener('click', handleLogout);
   document.getElementById('btn-my-profile')?.addEventListener('click', openMyProfileModal);
   document.getElementById('btn-open-project-admin')?.addEventListener('click', () => window.openProjectAdminModal());
+
+  // Boutons rapides mobiles dans le bandeau Admin du tiroir latéral
+  document.getElementById('btn-mobile-open-synthesis')?.addEventListener('click', () => {
+    closeMobileSidebar();
+    if (typeof window.openSynthesisModal === 'function') window.openSynthesisModal();
+  });
+  document.getElementById('btn-mobile-open-project-admin')?.addEventListener('click', () => {
+    closeMobileSidebar();
+    window.openProjectAdminModal();
+  });
 
   // Repliement de la boîte Outils Équipe
   document.getElementById('admin-toolbar-header')?.addEventListener('click', (ev) => {
@@ -2717,7 +2950,7 @@ function initModule03AuthAndRoles() {
     btnTogglePwd.innerHTML = show ? '<i class="fa-solid fa-eye-slash"></i>' : '<i class="fa-solid fa-eye"></i>';
   });
 
-  // Autocomplétion commune à l'inscription Adhérent
+  // Autocomplétion commune à l'inscription Adhérent (Code Postal affiché, INSEE caché)
   const authCommuneInput = document.getElementById('auth-commune');
   const authCommuneInsee = document.getElementById('auth-commune-insee');
   const authCommuneSuggestions = document.getElementById('auth-commune-suggestions');
@@ -2740,15 +2973,15 @@ function initModule03AuthAndRoles() {
       }
       authCommuneSuggestions.innerHTML = '';
       communes.forEach((c) => {
-        const cp = Array.isArray(c.codesPostaux) && c.codesPostaux[0] ? c.codesPostaux[0] : '';
+        const cp = extractPrimaryPostalCode(c, c.code);
         const li = document.createElement('li');
         li.className = 'px-2.5 py-1.5 hover:bg-emerald-50 cursor-pointer flex items-center justify-between gap-2';
         li.innerHTML = `
           <span class="font-semibold text-slate-800 truncate">${escapeHtml(c.nom)}</span>
-          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp)} · ${escapeHtml(c.code)}</span>
+          <span class="text-[10px] font-mono text-slate-500 shrink-0">${escapeHtml(cp || '—')}</span>
         `;
         li.addEventListener('click', () => {
-          authCommuneInput.value = c.nom;
+          authCommuneInput.value = formatCommuneWithCp(c.nom, cp, c.code);
           if (authCommuneInsee) authCommuneInsee.value = c.code;
           authCommuneSuggestions.classList.add('hidden');
         });
@@ -2756,51 +2989,5 @@ function initModule03AuthAndRoles() {
       });
       authCommuneSuggestions.classList.remove('hidden');
     }, 240);
-  });
-
-  // Modale Configuration Supabase de secours
-  const btnCfg = document.getElementById('btn-supabase-config');
-  const formCfg = document.getElementById('form-supabase-config');
-  const btnCfgReset = document.getElementById('btn-cfg-reset');
-
-  btnCfg?.addEventListener('click', () => {
-    const urlInput = document.getElementById('cfg-supabase-url');
-    const keyInput = document.getElementById('cfg-supabase-anon-key');
-    const tsInput = document.getElementById('cfg-turnstile-site-key');
-    if (urlInput) urlInput.value = getEffectiveSupabaseUrl();
-    if (keyInput) keyInput.value = getEffectiveSupabaseKey();
-    if (tsInput) tsInput.value = getEffectiveTurnstileSiteKey();
-    openModal('modal-supabase-config');
-  });
-
-  formCfg?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const urlVal = (document.getElementById('cfg-supabase-url')?.value || '').trim();
-    const keyVal = (document.getElementById('cfg-supabase-anon-key')?.value || '').trim();
-    const tsVal = (document.getElementById('cfg-turnstile-site-key')?.value || '').trim();
-    try {
-      if (urlVal) localStorage.setItem(STORAGE_KEYS.SUPABASE_URL, urlVal);
-      else localStorage.removeItem(STORAGE_KEYS.SUPABASE_URL);
-      if (keyVal) localStorage.setItem(STORAGE_KEYS.SUPABASE_KEY, keyVal);
-      else localStorage.removeItem(STORAGE_KEYS.SUPABASE_KEY);
-      if (tsVal) localStorage.setItem(STORAGE_KEYS.TURNSTILE_KEY, tsVal);
-      else localStorage.removeItem(STORAGE_KEYS.TURNSTILE_KEY);
-    } catch (_) {
-      showToast('Impossible de sauvegarder dans localStorage.', 'error');
-    }
-    closeModal('modal-supabase-config');
-    await bootCasdarSessionAndRouting();
-    showToast('Configuration Supabase mise à jour.', 'success');
-  });
-
-  btnCfgReset?.addEventListener('click', async () => {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.SUPABASE_URL);
-      localStorage.removeItem(STORAGE_KEYS.SUPABASE_KEY);
-      localStorage.removeItem(STORAGE_KEYS.TURNSTILE_KEY);
-    } catch (_) { /* ignore */ }
-    closeModal('modal-supabase-config');
-    await bootCasdarSessionAndRouting();
-    showToast('Valeurs par défaut restaurées.', 'info');
   });
 }
