@@ -2107,13 +2107,13 @@ window.openAddQgisLayerModal = function openAddQgisLayerModal() {
 };
 
 // =========================================================================
-// CASDAR PROJECT — MODULE 02 (PARTIE 2 / 2) : SOUS-SECTIONS COUCHES & DRONE,
-// ENCART RAPIDE ZONES ROUGES, GEOAPI CODE POSTAL (INSEE EN COULISSES),
+// CASDAR PROJECT — MODULE 02 (PARTIE 2 / 2) : SOUS-SECTIONS COUCHES FERMÉES
+// PAR DÉFAUT, BARRE MAÎTRESSE ZONES ROUGES (MENU DRONE), GEOAPI CODE POSTAL,
 // FLUX WFS IGN (CADASTRE, RPG, BD FORÊT V2), RECHERCHES & RÈGLE DE MESURE
 // =========================================================================
 
 // =========================================================================
-// 7. VISIBILITÉ DES COUCHES PAR THÈME (AGRI / FORÊT), SOUS-SECTIONS & PROFIL
+// 7. VISIBILITÉ DES COUCHES PAR THÈME, BARRE MAÎTRESSE ZONES ROUGES & PROFIL
 // =========================================================================
 function getProfilePrefsKey() {
   if (!currentUser?.id) return '';
@@ -2135,64 +2135,98 @@ function setCadastreLayerActive(active) {
   }
 }
 
-function syncRedZonesQuickBoxUI() {
-  const pct = Math.round((Number(statusOpacities.interdiction) ?? STATUS_CONFIG.interdiction.defaultOpacity) * 100);
-  const quickSlider = document.getElementById('red-zones-fill-slider');
-  const quickVal = document.getElementById('red-zones-fill-val');
+function syncMasterRedZoneControlsUI() {
+  const vis = Boolean(familyLayersState.interdictionVisible);
+  const ratio = Number.isFinite(Number(statusOpacities.interdiction))
+    ? Math.max(0, Math.min(1, Number(statusOpacities.interdiction)))
+    : STATUS_CONFIG.interdiction.defaultOpacity;
+  const pct = Math.round(ratio * 100);
+
+  const masterToggle = document.getElementById('layer-toggle-interdiction');
+  const masterSlider = document.getElementById('layer-opacity-interdiction');
+  const masterVal = document.getElementById('layer-opacity-val-interdiction');
   const statusSlider = document.querySelector('input[data-status-opacity="interdiction"]');
   const statusVal = document.getElementById('opacity-val-interdiction');
 
-  if (quickSlider) quickSlider.value = String(pct);
-  if (quickVal) quickVal.textContent = `${pct}%`;
+  if (masterToggle) masterToggle.checked = vis;
+  if (masterSlider) masterSlider.value = String(pct);
+  if (masterVal) masterVal.textContent = `${pct}%`;
   if (statusSlider) statusSlider.value = String(pct);
   if (statusVal) statusVal.textContent = `${pct}%`;
 }
 
-function applyRedZonesFillOpacityLive(ratio) {
-  const clamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+// Barre maîtresse « Zones statut rouge (drone) » du sous-menu Drone :
+// - Désactivation : masque toutes les zones rouges et décoche leurs cases individuelles
+// - Réactivation / Curseur : réactive toutes les zones rouges désactivées et cale leur intensité sur cette barre
+window.applyMasterRedZoneBarChange = function applyMasterRedZoneBarChange(visible, ratio) {
+  const vis = Boolean(visible);
+  const clamped = Number.isFinite(Number(ratio))
+    ? Math.max(0, Math.min(1, Number(ratio)))
+    : (Number.isFinite(Number(statusOpacities.interdiction))
+      ? Number(statusOpacities.interdiction)
+      : STATUS_CONFIG.interdiction.defaultOpacity);
+  const pct = Math.round(clamped * 100);
+
+  familyLayersState.interdictionVisible = vis;
+  familyLayersState.interdictionOpacity = 1.0;
   statusOpacities.interdiction = clamped;
 
-  interdictionLayerGroup?.eachLayer((geoLayer) => {
-    if (typeof geoLayer.setStyle === 'function') {
-      geoLayer.setStyle({ fillOpacity: clamped });
-    }
-    if (typeof geoLayer.eachLayer === 'function') {
-      geoLayer.eachLayer((child) => {
-        if (child._casdarBaseStyle) child._casdarBaseStyle.fillOpacity = clamped;
-      });
-    }
-  });
-}
-
-window.reactivateAllRedZones = function reactivateAllRedZones() {
-  if (!isAdmin()) return;
-
-  const defOp = STATUS_CONFIG.interdiction.defaultOpacity;
-  statusOpacities.interdiction = defOp;
-  familyLayersState.interdictionVisible = true;
-  familyLayersState.interdictionOpacity = 1.0;
-
-  const toggleInter = document.getElementById('layer-toggle-interdiction');
-  const sliderInter = document.getElementById('layer-opacity-interdiction');
-  const valInter = document.getElementById('layer-opacity-val-interdiction');
-
-  if (toggleInter) toggleInter.checked = true;
-  if (sliderInter) sliderInter.value = '100';
-  if (valInter) valInter.textContent = '100%';
-
-  if (interdictionLayerGroup && map && !map.hasLayer(interdictionLayerGroup)) {
-    map.addLayer(interdictionLayerGroup);
+  if (typeof resetAllRedZoneParcelPrefs === 'function') {
+    resetAllRedZoneParcelPrefs(clamped, vis);
   }
 
   applyFamilyPanesOpacity();
-  applyRedZonesFillOpacityLive(defOp);
-  syncRedZonesQuickBoxUI();
-  saveCurrentProfilePreferences();
+  syncMasterRedZoneControlsUI();
 
-  if (typeof renderParcelsOnMapAndList === 'function') {
-    renderParcelsOnMapAndList();
+  if (interdictionLayerGroup && map) {
+    if (vis) {
+      if (!map.hasLayer(interdictionLayerGroup)) {
+        map.addLayer(interdictionLayerGroup);
+      }
+      redZoneLayersById.forEach((geoLayer) => {
+        if (!geoLayer) return;
+        if (!interdictionLayerGroup.hasLayer(geoLayer)) {
+          interdictionLayerGroup.addLayer(geoLayer);
+        }
+        if (typeof geoLayer.setStyle === 'function') {
+          geoLayer.setStyle({ fillOpacity: clamped });
+        }
+        if (typeof geoLayer.eachLayer === 'function') {
+          geoLayer.eachLayer((child) => {
+            if (child._casdarBaseStyle) child._casdarBaseStyle.fillOpacity = clamped;
+          });
+        }
+      });
+    } else {
+      redZoneLayersById.forEach((geoLayer) => {
+        if (geoLayer && interdictionLayerGroup.hasLayer(geoLayer)) {
+          interdictionLayerGroup.removeLayer(geoLayer);
+        }
+      });
+      if (map.hasLayer(interdictionLayerGroup)) {
+        map.removeLayer(interdictionLayerGroup);
+      }
+    }
   }
-  showToast(`Zones rouges réactivées (${Math.round(defOp * 100)} %).`, 'success', 2400);
+
+  // Synchronisation directe (sans flash DOM) des encarts de parcelles « Zone rouge » dans la liste de gauche
+  const listContainer = document.getElementById('ilots-list-container');
+  if (listContainer) {
+    listContainer.querySelectorAll('input[data-redzone-vis-chk]').forEach((chk) => {
+      chk.checked = vis;
+    });
+    listContainer.querySelectorAll('input[data-redzone-opacity-id]').forEach((sl) => {
+      sl.value = String(pct);
+      sl.disabled = !vis;
+      sl.classList.toggle('opacity-40', !vis);
+    });
+    listContainer.querySelectorAll('[data-redzone-opacity-val]').forEach((lbl) => {
+      lbl.textContent = `${pct}%`;
+      lbl.classList.toggle('opacity-40', !vis);
+    });
+  }
+
+  saveCurrentProfilePreferences();
 };
 
 function saveCurrentProfilePreferences() {
@@ -2211,18 +2245,13 @@ function saveCurrentProfilePreferences() {
     };
   });
 
-  const subsectionsOpen = {};
-  LAYER_SUBSECTION_IDS.forEach((secId) => {
-    const det = document.getElementById(secId);
-    if (det) subsectionsOpen[secId] = Boolean(det.open);
-  });
-
   const payload = {
     layers: layersSnap,
-    familyLayers: { ...familyLayersState },
-    statusOpacities: { ...statusOpacities },
-    subsectionsOpen,
-    adminToolsCollapsed: Boolean(document.getElementById('admin-toolbar-body')?.classList.contains('hidden'))
+    familyLayers: {
+      ...familyLayersState,
+      interdictionOpacity: 1.0
+    },
+    statusOpacities: { ...statusOpacities }
   };
 
   try {
@@ -2262,19 +2291,7 @@ function applyRoleLayersAndProfilePreferences() {
     document.getElementById('layer-card-notam')?.classList.toggle('hidden', !showDroneSection);
     document.getElementById('layer-card-interdiction')?.classList.toggle('hidden', !admin);
     document.querySelector('[data-status-row="interdiction"]')?.classList.toggle('hidden', !admin);
-    document.getElementById('red-zones-quick-box')?.classList.toggle('hidden', !showDroneSection);
     document.getElementById('admin-notam-searches-box')?.classList.toggle('hidden', !showDroneSection);
-
-    // Restauration de l'état replié/déplié des 4 sous-sections (Parcelles / QGIS / IGN / Drone)
-    LAYER_SUBSECTION_IDS.forEach((secId) => {
-      const det = document.getElementById(secId);
-      if (!det) return;
-      if (!visitor && saved?.subsectionsOpen && typeof saved.subsectionsOpen[secId] === 'boolean') {
-        det.open = saved.subsectionsOpen[secId];
-      } else {
-        det.open = true;
-      }
-    });
 
     // En mode Public : uniquement Carte IGN v2 parmi les fonds et référentiels IGN
     ['layer-card-ortho', 'layer-card-osm', 'layer-card-rpg', 'layer-card-cadastre', 'layer-card-routes', 'layer-card-bdforet'].forEach((cardId) => {
@@ -2344,7 +2361,21 @@ function applyRoleLayersAndProfilePreferences() {
       }
     });
 
-    // Application des 3 familles parcellaires
+    // Opacités individuelles des 7 statuts
+    Object.keys(STATUS_CONFIG).forEach((k) => {
+      const fallbackOp = STATUS_CONFIG[k].defaultOpacity;
+      const nextOp = (!visitor && saved?.statusOpacities && Number.isFinite(Number(saved.statusOpacities[k])))
+        ? Number(saved.statusOpacities[k])
+        : fallbackOp;
+      statusOpacities[k] = nextOp;
+      const pct = Math.round(nextOp * 100);
+      const sl = document.querySelector(`input[data-status-opacity="${k}"]`);
+      const vl = document.getElementById(`opacity-val-${k}`);
+      if (sl) sl.value = String(pct);
+      if (vl) vl.textContent = `${pct}%`;
+    });
+
+    // Application des 3 familles parcellaires (l'opacité CSS du pane interdiction reste à 1.0)
     const defFam = {
       adhesionVisible: true,
       adhesionOpacity: 1.0,
@@ -2354,6 +2385,7 @@ function applyRoleLayersAndProfilePreferences() {
       interdictionOpacity: 1.0
     };
     if (saved?.familyLayers) Object.assign(defFam, saved.familyLayers);
+    defFam.interdictionOpacity = 1.0;
 
     if (adherent) {
       defFam.adhesionVisible = true;
@@ -2387,31 +2419,17 @@ function applyRoleLayersAndProfilePreferences() {
     document.getElementById('layer-adh-locked-badge')?.classList.toggle('hidden', !adherent);
     syncFamControl('adhesionVisible', 'adhesionOpacity', 'layer-toggle-fam-adhesion', 'layer-opacity-fam-adhesion', 'layer-opacity-val-fam-adhesion', adhesionLayerGroup, adherent);
     syncFamControl('prospectionVisible', 'prospectionOpacity', 'layer-toggle-fam-prospection', 'layer-opacity-fam-prospection', 'layer-opacity-val-fam-prospection', prospectionLayerGroup, false);
-    syncFamControl('interdictionVisible', 'interdictionOpacity', 'layer-toggle-interdiction', 'layer-opacity-interdiction', 'layer-opacity-val-interdiction', interdictionLayerGroup, false);
-    applyFamilyPanesOpacity();
 
-    // Opacités individuelles des 7 statuts + encart rapide Zones rouges
-    Object.keys(STATUS_CONFIG).forEach((k) => {
-      const fallbackOp = STATUS_CONFIG[k].defaultOpacity;
-      const nextOp = (!visitor && saved?.statusOpacities && Number.isFinite(Number(saved.statusOpacities[k])))
-        ? Number(saved.statusOpacities[k])
-        : fallbackOp;
-      statusOpacities[k] = nextOp;
-      const pct = Math.round(nextOp * 100);
-      const sl = document.querySelector(`input[data-status-opacity="${k}"]`);
-      const vl = document.getElementById(`opacity-val-${k}`);
-      if (sl) sl.value = String(pct);
-      if (vl) vl.textContent = `${pct}%`;
-    });
-
-    syncRedZonesQuickBoxUI();
-
-    if (admin && saved && typeof saved.adminToolsCollapsed === 'boolean') {
-      const body = document.getElementById('admin-toolbar-body');
-      const icon = document.getElementById('icon-toggle-admin-tools');
-      body?.classList.toggle('hidden', saved.adminToolsCollapsed);
-      if (icon) icon.style.transform = saved.adminToolsCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+    if (interdictionLayerGroup) {
+      if (familyLayersState.interdictionVisible && !map.hasLayer(interdictionLayerGroup)) {
+        map.addLayer(interdictionLayerGroup);
+      } else if (!familyLayersState.interdictionVisible && map.hasLayer(interdictionLayerGroup)) {
+        map.removeLayer(interdictionLayerGroup);
+      }
     }
+
+    syncMasterRedZoneControlsUI();
+    applyFamilyPanesOpacity();
   } finally {
     isApplyingProfilePrefs = false;
   }
@@ -2508,15 +2526,6 @@ function bindLayerControls() {
     }
   });
 
-  // Sauvegarde de l'ouverture/fermeture des 4 sous-sections de couches
-  LAYER_SUBSECTION_IDS.forEach((secId) => {
-    const det = document.getElementById(secId);
-    if (det && !det._casdarToggleBound) {
-      det._casdarToggleBound = true;
-      det.addEventListener('toggle', () => saveCurrentProfilePreferences());
-    }
-  });
-
   // Bouton « Effacer » de la couche NOTAM (cercles de résultats SOFIA / Autorouter)
   const btnClearNotam = document.getElementById('btn-layer-clear-notam');
   if (btnClearNotam && !btnClearNotam._casdarBound) {
@@ -2533,10 +2542,10 @@ function bindLayerControls() {
     });
   }
 
+  // Familles Adhésion & Prospection
   const vectorFamilyDefs = [
     { visKey: 'adhesionVisible', opKey: 'adhesionOpacity', groupGetter: () => adhesionLayerGroup, toggleId: 'layer-toggle-fam-adhesion', sliderId: 'layer-opacity-fam-adhesion', valId: 'layer-opacity-val-fam-adhesion' },
-    { visKey: 'prospectionVisible', opKey: 'prospectionOpacity', groupGetter: () => prospectionLayerGroup, toggleId: 'layer-toggle-fam-prospection', sliderId: 'layer-opacity-fam-prospection', valId: 'layer-opacity-val-fam-prospection' },
-    { visKey: 'interdictionVisible', opKey: 'interdictionOpacity', groupGetter: () => interdictionLayerGroup, toggleId: 'layer-toggle-interdiction', sliderId: 'layer-opacity-interdiction', valId: 'layer-opacity-val-interdiction' }
+    { visKey: 'prospectionVisible', opKey: 'prospectionOpacity', groupGetter: () => prospectionLayerGroup, toggleId: 'layer-toggle-fam-prospection', sliderId: 'layer-opacity-fam-prospection', valId: 'layer-opacity-val-fam-prospection' }
   ];
 
   vectorFamilyDefs.forEach(({ visKey, opKey, groupGetter, toggleId, sliderId, valId }) => {
@@ -2573,6 +2582,27 @@ function bindLayerControls() {
       });
     }
   });
+
+  // Barre maîtresse « Zones statut rouge (drone) » dans le sous-menu Drone
+  const interToggleEl = document.getElementById('layer-toggle-interdiction');
+  const interSliderEl = document.getElementById('layer-opacity-interdiction');
+
+  if (interToggleEl && !interToggleEl._casdarBound) {
+    interToggleEl._casdarBound = true;
+    interToggleEl.addEventListener('change', () => {
+      const rawPct = interSliderEl ? parseInt(interSliderEl.value, 10) : Math.round(statusOpacities.interdiction * 100);
+      const pct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 55;
+      window.applyMasterRedZoneBarChange(interToggleEl.checked, pct / 100);
+    });
+  }
+
+  if (interSliderEl && !interSliderEl._casdarBound) {
+    interSliderEl._casdarBound = true;
+    interSliderEl.addEventListener('input', () => {
+      const pct = Math.max(0, Math.min(100, parseInt(interSliderEl.value, 10) || 0));
+      window.applyMasterRedZoneBarChange(true, pct / 100);
+    });
+  }
 
   const btnAddQgis = document.getElementById('btn-add-qgis-layer');
   if (btnAddQgis && !btnAddQgis._casdarBound) {
@@ -2690,7 +2720,6 @@ async function searchCommunesGeoApi(rawInput) {
   };
 
   try {
-    // Recherche purement par Code Postal (prioritaire) ou code INSEE à 5 caractères
     if (!textWithoutParens || /^\d{2}[0-9AB]\d{2}$/i.test(q)) {
       const codeQuery = (parenCode || q).toUpperCase();
       const queries = [];
@@ -2712,7 +2741,6 @@ async function searchCommunesGeoApi(rawInput) {
         }
       }
     } else {
-      // Recherche par nom de commune (avec éventuel code postal entre parenthèses, ex: "Saumos (33680)")
       const resp = await fetch(
         `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(textWithoutParens)}&fields=nom,code,codesPostaux,codeDepartement,centre&boost=population&limit=15`
       );
@@ -3882,7 +3910,7 @@ function initMeasureTool() {
 }
 
 // =========================================================================
-// 12. CONTRÔLES INTERACTIFS DU COULOIR, ZONES ROUGES & INITIALISATION 02
+// 12. CONTRÔLES INTERACTIFS DU COULOIR, STATUTS & INITIALISATION MODULE 02
 // =========================================================================
 function initCouloirInteractiveBindings() {
   document.getElementById('couloir-radius-slider')?.addEventListener('input', (ev) => {
@@ -4040,10 +4068,13 @@ function initStatusOpacityControls() {
       const key = slider.getAttribute('data-status-opacity');
       if (!key) return;
       const pct = Math.max(0, Math.min(100, parseInt(slider.value, 10) || 0));
+      if (key === 'interdiction') {
+        window.applyMasterRedZoneBarChange(true, pct / 100);
+        return;
+      }
       statusOpacities[key] = pct / 100;
       const labelEl = document.getElementById(`opacity-val-${key}`);
       if (labelEl) labelEl.textContent = `${pct}%`;
-      if (key === 'interdiction') syncRedZonesQuickBoxUI();
       saveCurrentProfilePreferences();
       if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
     });
@@ -4061,28 +4092,14 @@ function initStatusOpacityControls() {
         if (sl) sl.value = String(pct);
         if (vl) vl.textContent = `${pct}%`;
       });
-      syncRedZonesQuickBoxUI();
+      if (isAdmin()) {
+        resetAllRedZoneParcelPrefs(STATUS_CONFIG.interdiction.defaultOpacity, true);
+        familyLayersState.interdictionVisible = true;
+      }
+      syncMasterRedZoneControlsUI();
       saveCurrentProfilePreferences();
       if (typeof renderParcelsOnMapAndList === 'function') renderParcelsOnMapAndList();
     });
-  }
-
-  // Encart rapide gauche : curseur d'intensité surface des zones rouges + bouton Réactiver 1 clic
-  const redSlider = document.getElementById('red-zones-fill-slider');
-  if (redSlider && !redSlider._casdarBound) {
-    redSlider._casdarBound = true;
-    redSlider.addEventListener('input', () => {
-      const pct = Math.max(0, Math.min(100, parseInt(redSlider.value, 10) || 0));
-      applyRedZonesFillOpacityLive(pct / 100);
-      syncRedZonesQuickBoxUI();
-      saveCurrentProfilePreferences();
-    });
-  }
-
-  const btnReactivateRed = document.getElementById('btn-red-zones-reactivate');
-  if (btnReactivateRed && !btnReactivateRed._casdarBound) {
-    btnReactivateRed._casdarBound = true;
-    btnReactivateRed.addEventListener('click', () => window.reactivateAllRedZones());
   }
 }
 
