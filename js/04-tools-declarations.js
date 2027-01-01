@@ -2075,8 +2075,8 @@ async function executeMergeIlots() {
 
 // =========================================================================
 // CASDAR PROJECT — MODULE 04 (PARTIE 2 / 2) : ÉDITEUR DE LIMITES + GOMME
-// SOMMET TACTILE, DÉCOUPE CISEAUX, VUE NATIONALE MASTER (POINTS COLORÉS),
-// RENDU 3 PANES SANS ONCLICK (A1), MAILTO SÉCURISÉ (A13) & MODALES MÉTIER
+// SOMMET TACTILE, DÉCOUPE CISEAUX, VUE NATIONALE MASTER (POINTS EMPILÉS),
+// ENCARTS INDIVIDUELS ZONES ROUGES, RENDU 3 PANES SANS ONCLICK & MODALES
 // =========================================================================
 
 // =========================================================================
@@ -3250,7 +3250,8 @@ window.finishCutoutSplitParcel = async function finishCutoutSplitParcel() {
 };
 
 // =========================================================================
-// 8. RENDU 3 PANES, VUE NATIONALE MASTER (POINTS COLORÉS), POPUPS & LISTE
+// 8. RENDU 3 PANES, VUE NATIONALE MASTER (POINTS EMPILÉS 1→7), CONTRÔLES
+//    INDIVIDUELS ZONES ROUGES, POPUPS & LISTE PAR COMMUNES
 // =========================================================================
 
 // Correctif A10 : propriété strictement déduite de user_id (jamais de l'e-mail libre)
@@ -3641,7 +3642,110 @@ window.toggleBatchParcelId = function toggleBatchParcelId(parcelId) {
   renderParcelsOnMapAndList();
 };
 
-// --- Rendu Vue nationale Master en points colorés (zoom < 13) ---
+// --- Pilotage individuel (case d'activation & curseur d'intensité) d'une parcelle Zone rouge ---
+function applySingleRedZoneVisibilityFromCard(parcelId, visible, cardEl = null) {
+  if (!isAdmin() || !isValidSafeParcelId(parcelId)) return;
+  const vis = Boolean(visible);
+  const nextPref = setRedZoneParcelPref(parcelId, { visible: vis });
+  if (!nextPref) return;
+
+  const geoLayer = redZoneLayersById.get(parcelId);
+
+  if (vis) {
+    // Si la barre globale Drone était décochée, on rallume le groupe sans réactiver les autres zones rouges décochées
+    if (!familyLayersState.interdictionVisible) {
+      familyLayersState.interdictionVisible = true;
+      const masterChk = document.getElementById('layer-toggle-interdiction');
+      if (masterChk) masterChk.checked = true;
+      if (interdictionLayerGroup && map && !map.hasLayer(interdictionLayerGroup)) {
+        map.addLayer(interdictionLayerGroup);
+      }
+      if (typeof saveCurrentProfilePreferences === 'function') {
+        saveCurrentProfilePreferences();
+      }
+    }
+
+    if (geoLayer && interdictionLayerGroup) {
+      if (!interdictionLayerGroup.hasLayer(geoLayer)) {
+        interdictionLayerGroup.addLayer(geoLayer);
+      }
+      if (typeof geoLayer.setStyle === 'function') {
+        geoLayer.setStyle({ fillOpacity: nextPref.opacity });
+      }
+      if (typeof geoLayer.eachLayer === 'function') {
+        geoLayer.eachLayer((child) => {
+          if (child._casdarBaseStyle) child._casdarBaseStyle.fillOpacity = nextPref.opacity;
+        });
+      }
+    }
+  } else if (geoLayer && interdictionLayerGroup && interdictionLayerGroup.hasLayer(geoLayer)) {
+    interdictionLayerGroup.removeLayer(geoLayer);
+  }
+
+  if (cardEl) {
+    const sl = cardEl.querySelector('input[data-redzone-opacity-id]');
+    const vl = cardEl.querySelector('[data-redzone-opacity-val]');
+    if (sl) {
+      sl.disabled = !vis;
+      sl.classList.toggle('opacity-40', !vis);
+    }
+    if (vl) {
+      vl.classList.toggle('opacity-40', !vis);
+    }
+  }
+}
+
+function applySingleRedZoneOpacityFromCard(parcelId, pctValue, cardEl = null) {
+  if (!isAdmin() || !isValidSafeParcelId(parcelId)) return;
+  const pct = Math.max(0, Math.min(100, parseInt(pctValue, 10) || 0));
+  const ratio = pct / 100;
+
+  setRedZoneParcelPref(parcelId, { visible: true, opacity: ratio });
+
+  if (!familyLayersState.interdictionVisible) {
+    familyLayersState.interdictionVisible = true;
+    const masterChk = document.getElementById('layer-toggle-interdiction');
+    if (masterChk) masterChk.checked = true;
+    if (interdictionLayerGroup && map && !map.hasLayer(interdictionLayerGroup)) {
+      map.addLayer(interdictionLayerGroup);
+    }
+    if (typeof saveCurrentProfilePreferences === 'function') {
+      saveCurrentProfilePreferences();
+    }
+  }
+
+  const geoLayer = redZoneLayersById.get(parcelId);
+  if (geoLayer && interdictionLayerGroup) {
+    if (!interdictionLayerGroup.hasLayer(geoLayer)) {
+      interdictionLayerGroup.addLayer(geoLayer);
+    }
+    if (typeof geoLayer.setStyle === 'function') {
+      geoLayer.setStyle({ fillOpacity: ratio });
+    }
+    if (typeof geoLayer.eachLayer === 'function') {
+      geoLayer.eachLayer((child) => {
+        if (child._casdarBaseStyle) child._casdarBaseStyle.fillOpacity = ratio;
+      });
+    }
+  }
+
+  if (cardEl) {
+    const chk = cardEl.querySelector('input[data-redzone-vis-chk]');
+    const sl = cardEl.querySelector('input[data-redzone-opacity-id]');
+    const vl = cardEl.querySelector('[data-redzone-opacity-val]');
+    if (chk && !chk.checked) chk.checked = true;
+    if (sl) {
+      sl.disabled = false;
+      sl.classList.remove('opacity-40');
+    }
+    if (vl) {
+      vl.textContent = `${pct}%`;
+      vl.classList.remove('opacity-40');
+    }
+  }
+}
+
+// --- Rendu Vue nationale Master en points colorés empilés 1→7 (zoom < 13) ---
 function filterNationalOverviewPoints() {
   const rawQuery = uiState.searchQuery.trim();
   const statusFilter = uiState.statusFilter;
@@ -3691,7 +3795,15 @@ function renderNationalOverviewPointsOnMap() {
   updateFilteredSurfaceBoxUI(filteredPts);
   updateBatchBarUI();
 
-  filteredPts.forEach((pt) => {
+  // Tri strict d'empilement sur le Canvas :
+  // 1. À vérifier (dessous) -> 2. Validée -> 3. Écartée -> 4. Statut rouge ->
+  // 5. Demande d'adhésion -> 6. Adhésion validée -> 7. Opérationnelle (tout au-dessus)
+  const getDrawRank = (statusKey) => (typeof STATUS_DRAW_RANK === 'object' && STATUS_DRAW_RANK[statusKey])
+    ? STATUS_DRAW_RANK[statusKey]
+    : 0;
+  const orderedPts = [...filteredPts].sort((a, b) => getDrawRank(a.status) - getDrawRank(b.status));
+
+  orderedPts.forEach((pt) => {
     const cfg = STATUS_CONFIG[pt.status] || STATUS_CONFIG.a_verifier;
     const lat = Number(pt.center_lat);
     const lng = Number(pt.center_lng);
@@ -3748,7 +3860,6 @@ function renderNationalOverviewPointsOnMap() {
     nationalPointsLayerGroup.addLayer(marker);
   });
 
-  // Liste latérale synthétique par Projet en Vue nationale dézoomée
   const container = document.getElementById('ilots-list-container');
   if (!container) return;
   if (filteredPts.length === 0) {
@@ -3808,8 +3919,9 @@ function renderParcelsOnMapAndList() {
   interdictionLayerGroup.clearLayers();
   adhesionLayerGroup.clearLayers();
   nationalPointsLayerGroup?.clearLayers();
+  redZoneLayersById.clear();
 
-  // Vue nationale Master dézoomée (< zoom 13) : affichage exclusif en points colorés ultra-légers
+  // Vue nationale Master dézoomée (< zoom 13) : affichage exclusif en points colorés empilés
   if (isNationalMasterView && !uiState.showTrash && map && map.getZoom() < NATIONAL_VIEW_POLYGON_MIN_ZOOM) {
     renderNationalOverviewPointsOnMap();
     return;
@@ -3837,14 +3949,18 @@ function renderParcelsOnMapAndList() {
     const cfg = disp.statusConfig;
     const isMergeSelected = currentTool === 'merge' && mergeSelectedIds.has(p.id);
     const isBatchChecked = isAdmin() && batchSelectMode && batchSelectedIds.has(p.id);
+    const isRedZone = p.status === 'interdiction';
+    const redPref = isRedZone ? getRedZoneParcelPref(p.id) : null;
 
     const fillOpacity = (isMergeSelected || isBatchChecked)
       ? 0.80
-      : (statusOpacities[p.status] !== undefined ? statusOpacities[p.status] : cfg.defaultOpacity);
+      : (isRedZone && redPref
+        ? redPref.opacity
+        : (statusOpacities[p.status] !== undefined ? statusOpacities[p.status] : cfg.defaultOpacity));
 
     let targetPane = 'prospectionPane';
     let targetGroup = prospectionLayerGroup;
-    if (p.status === 'interdiction') {
+    if (isRedZone) {
       targetPane = 'interdictionPane';
       targetGroup = interdictionLayerGroup;
     } else if (disp.isAdhesion) {
@@ -3863,7 +3979,7 @@ function renderParcelsOnMapAndList() {
       }
     });
 
-    const surfPart = p.status === 'interdiction' ? 'Zone UAS' : formatHa(p.surfaceHa);
+    const surfPart = isRedZone ? 'Zone UAS' : formatHa(p.surfaceHa);
     const tooltipText = disp.showDateSubtitle && disp.dateStr
       ? `${disp.title} (${disp.dateStr}) · ${surfPart}`
       : `${disp.title} · ${surfPart}`;
@@ -3874,7 +3990,7 @@ function renderParcelsOnMapAndList() {
     });
 
     geoLayer.on('click', (ev) => {
-      if (isAdherent() && adherentSelectionEnabled && !disp.isAdhesion && p.status !== 'interdiction') {
+      if (isAdherent() && adherentSelectionEnabled && !disp.isAdhesion && !isRedZone) {
         L.DomEvent.stopPropagation(ev);
         if (adherentPickMode === 'rpg') handleAdherentRpgPickAtLatLng(ev.latlng);
         else handleCadastrePickAtLatLng(ev.latlng, 'adherent');
@@ -3903,13 +4019,20 @@ function renderParcelsOnMapAndList() {
         .openOn(map);
     });
 
-    targetGroup.addLayer(geoLayer);
+    if (isRedZone && !p.deleted) {
+      redZoneLayersById.set(p.id, geoLayer);
+      if (familyLayersState.interdictionVisible && redPref.visible) {
+        targetGroup.addLayer(geoLayer);
+      }
+    } else {
+      targetGroup.addLayer(geoLayer);
+    }
   });
 
   renderSidebarIlotsList(sidebarList);
 }
 
-// Correctif A1 : zéro onclick inline dans les cartes de la liste latérale
+// Correctif A1 : zéro onclick inline + case d'activation et curseur d'intensité sur chaque parcelle Zone rouge
 function buildIlotListCardHtml(p) {
   const disp = getParcelDisplayInfo(p);
   const cfg = disp.statusConfig;
@@ -3917,6 +4040,7 @@ function buildIlotListCardHtml(p) {
   const isBatchChecked = isAdmin() && batchSelectMode && batchSelectedIds.has(p.id);
   const cultIcon = isForetTheme() ? 'fa-tree' : 'fa-wheat-awn';
   const safeId = escapeHtml(p.id);
+  const isActiveRedZone = !p.deleted && p.status === 'interdiction';
 
   const batchCheckboxHtml = (isAdmin() && batchSelectMode)
     ? `<input type="checkbox" ${isBatchChecked ? 'checked' : ''}
@@ -3952,9 +4076,48 @@ function buildIlotListCardHtml(p) {
 
   const highlightBorder = isMergeSelected
     ? 'border-indigo-500 ring-2 ring-indigo-500/20'
-    : (isBatchChecked ? 'border-amber-500 ring-2 ring-amber-500/25 bg-amber-50/30' : 'border-slate-200 hover:border-slate-300 bg-white');
+    : (isBatchChecked
+      ? 'border-amber-500 ring-2 ring-amber-500/25 bg-amber-50/30'
+      : (isActiveRedZone ? 'border-red-200 hover:border-red-300 bg-white' : 'border-slate-200 hover:border-slate-300 bg-white'));
 
-  const surfStr = p.status === 'interdiction' ? 'Zone UAS' : formatHa(p.surfaceHa);
+  // En haut à droite : case d'activation individuelle pour les Zones rouges (à la place de « Zone UAS »)
+  let topRightSlotHtml = '';
+  let bottomLeftSlotHtml = '';
+
+  if (isActiveRedZone) {
+    const redPref = getRedZoneParcelPref(p.id);
+    const isChecked = Boolean(familyLayersState.interdictionVisible && redPref.visible);
+    const pct = Math.round(redPref.opacity * 100);
+
+    topRightSlotHtml = `
+      <label data-redzone-stop-zoom="1" title="Activer ou désactiver l'affichage de cette zone rouge sur la carte"
+        class="inline-flex items-center justify-center px-1.5 py-1 rounded-md bg-red-50 hover:bg-red-100 border border-red-200 cursor-pointer shrink-0 select-none transition">
+        <input type="checkbox" data-redzone-vis-chk="${safeId}" ${isChecked ? 'checked' : ''}
+          aria-label="Activer cette zone rouge"
+          class="rounded text-red-600 focus:ring-red-500 cursor-pointer" />
+      </label>
+    `;
+
+    bottomLeftSlotHtml = `
+      <div data-redzone-stop-zoom="1" class="flex items-center gap-1.5 flex-1 min-w-0 pr-1">
+        <input type="range" min="0" max="100" value="${pct}"
+          data-redzone-opacity-id="${safeId}"
+          ${!isChecked ? 'disabled' : ''}
+          title="Régler l'intensité de la surface de cette zone rouge"
+          class="gis-slider-red flex-1 min-w-[64px] ${!isChecked ? 'opacity-40' : ''}" />
+        <span data-redzone-opacity-val="${safeId}"
+          class="w-7 text-right font-mono text-[10px] font-bold text-red-700 shrink-0 ${!isChecked ? 'opacity-40' : ''}">${pct}%</span>
+      </div>
+    `;
+  } else {
+    const surfStr = p.status === 'interdiction' ? 'Zone UAS' : formatHa(p.surfaceHa);
+    topRightSlotHtml = `<span class="text-xs font-extrabold text-slate-800 shrink-0">${escapeHtml(surfStr)}</span>`;
+    bottomLeftSlotHtml = `
+      <p class="text-[10px] text-teal-700 font-medium truncate">
+        ${p.culture ? `<i class="fa-solid ${cultIcon} mr-1"></i>${escapeHtml(p.culture)}` : (p.cadastreRef ? `<span class="font-mono text-slate-400">${escapeHtml(p.cadastreRef)}</span>` : '')}
+      </p>
+    `;
+  }
 
   return `
     <div data-parcel-action="zoom" data-parcel-id="${safeId}"
@@ -3975,13 +4138,11 @@ function buildIlotListCardHtml(p) {
             </p>
           </div>
         </div>
-        <span class="text-xs font-extrabold text-slate-800 shrink-0">${escapeHtml(surfStr)}</span>
+        ${topRightSlotHtml}
       </div>
 
       <div class="flex items-center justify-between gap-2 pt-0.5">
-        <p class="text-[10px] text-teal-700 font-medium truncate">
-          ${p.culture ? `<i class="fa-solid ${cultIcon} mr-1"></i>${escapeHtml(p.culture)}` : (p.cadastreRef ? `<span class="font-mono text-slate-400">${escapeHtml(p.cadastreRef)}</span>` : '')}
-        </p>
+        ${bottomLeftSlotHtml}
         ${editButtonsHtml}
       </div>
     </div>
@@ -4281,7 +4442,6 @@ async function submitAdhesionRequestForm(e) {
   const nom = (document.getElementById('adh-form-nom')?.value || '').trim();
   const exploitation = (document.getElementById('adh-form-exploitation')?.value || '').trim();
   const phone = (document.getElementById('adh-form-phone')?.value || '').trim();
-  // En mode Adhérent, l'e-mail est toujours verrouillé sur l'e-mail authentifié du compte (A10)
   const email = (isAdherent() && currentUser.email)
     ? currentUser.email.trim().toLowerCase()
     : (document.getElementById('adh-form-email')?.value || '').trim().toLowerCase();
@@ -4438,7 +4598,6 @@ async function openIlotModalWithObject(parcel) {
     }
   }
 
-  // Bouton « Vérifier NOTAM Drone » dans la Fiche Îlot (Admin du projet & drone activé)
   const btnCheckNotam = document.getElementById('btn-ilot-check-notam');
   if (btnCheckNotam) {
     const showNotamBtn = Boolean(admin && projObj?.ui_options?.drone_enabled !== false && parcel.geometry);
@@ -4563,7 +4722,7 @@ async function handleIlotFormSubmit(e) {
   const pSlug = currentModalDraftParcel.projet_slug || getActiveProjectSlug() || 'autoroute-pluie';
   const admin = canAdminProject(pSlug);
 
-  // Cas 1 : Sauvegarde Adhérent (conserve le statut validé/opérationnel et notifie la messagerie si note modifiée)
+  // Cas 1 : Sauvegarde Adhérent
   if (!admin) {
     const ilotId = (document.getElementById('ilot-id')?.value || '').trim();
     const parcel = parcelsById.get(ilotId) || adherentOwnParcels.find((p) => p.id === ilotId);
@@ -4811,14 +4970,40 @@ window.confirmAdhesionByEmail = function confirmAdhesionByEmail(parcelId = null)
 };
 
 // =========================================================================
-// 11. DÉLÉGATION D'ACTIONS PARCELLAIRES (A1), ROUTEURS CARTE & INIT 04
+// 11. DÉLÉGATION D'ACTIONS PARCELLAIRES & ZONES ROUGES (A1), CARTE & INIT 04
 // =========================================================================
 function initDelegatedParcelAndNationalActions() {
   if (document._casdarParcelActionsBound) return;
   document._casdarParcelActionsBound = true;
 
+  // Délégation des cases d'activation individuelle des parcelles « Zone rouge »
+  document.addEventListener('change', (ev) => {
+    const redChk = ev.target?.closest?.('input[data-redzone-vis-chk]');
+    if (!redChk) return;
+    ev.stopPropagation();
+    const pid = redChk.getAttribute('data-redzone-vis-chk') || '';
+    const cardEl = redChk.closest('[data-parcel-id]');
+    applySingleRedZoneVisibilityFromCard(pid, redChk.checked, cardEl);
+  });
+
+  // Délégation des curseurs d'intensité individuelle des parcelles « Zone rouge »
+  document.addEventListener('input', (ev) => {
+    const redSlider = ev.target?.closest?.('input[data-redzone-opacity-id]');
+    if (!redSlider) return;
+    ev.stopPropagation();
+    const pid = redSlider.getAttribute('data-redzone-opacity-id') || '';
+    const cardEl = redSlider.closest('[data-parcel-id]');
+    applySingleRedZoneOpacityFromCard(pid, redSlider.value, cardEl);
+  });
+
   // Phase de capture : traverse L.DomEvent.disableClickPropagation des popups Leaflet
   document.addEventListener('click', (ev) => {
+    // 0. Ne jamais déclencher le zoom carte lorsqu'on touche la case ou le curseur d'une zone rouge
+    if (ev.target?.closest?.('[data-redzone-stop-zoom], [data-redzone-vis-chk], [data-redzone-opacity-id]')) {
+      ev.stopPropagation();
+      return;
+    }
+
     // 1. Cases à cocher du mode Sélection en lot dans la liste latérale
     const batchChk = ev.target?.closest?.('[data-parcel-batch-chk]');
     if (batchChk) {
